@@ -4,6 +4,9 @@ declare(strict_types=1);
 header("Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: no-referrer');
+header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+header('Pragma: no-cache');
+header('Expires: 0');
 
 session_start([
     'cookie_httponly' => true,
@@ -12,6 +15,40 @@ session_start([
 ]);
 
 $apiBase = rtrim(getenv('CORE_API_URL') ?: 'http://core-tickets:8000/api/v1', '/');
+$idleTimeoutSeconds = max(60, (int) (getenv('SESSION_IDLE_TIMEOUT') ?: 900));
+
+function destroySessionAndCookie(): void
+{
+    $_SESSION = [];
+    if (ini_get('session.use_cookies')) {
+        $params = session_get_cookie_params();
+        setcookie(
+            session_name(),
+            '',
+            time() - 42000,
+            $params['path'],
+            $params['domain'],
+            (bool) $params['secure'],
+            (bool) $params['httponly']
+        );
+    }
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_destroy();
+    }
+}
+
+function isSessionExpired(int $idleTimeoutSeconds): bool
+{
+    if (!isset($_SESSION['last_activity'])) {
+        return false;
+    }
+    return (time() - (int) $_SESSION['last_activity']) > $idleTimeoutSeconds;
+}
+
+function requireFetchHeader(): bool
+{
+    return ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'fetch';
+}
 
 function callCoreApi(string $apiBase, string $method, string $endpoint, string $apiKey, ?string $rawBody = null): array
 {
@@ -57,24 +94,50 @@ function callCoreApi(string $apiBase, string $method, string $endpoint, string $
 if (isset($_GET['auth'])) {
     header('Content-Type: application/json; charset=utf-8');
     $action = (string) $_GET['auth'];
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
     if ($action === 'status') {
         if (!empty($_SESSION['api_key']) && !empty($_SESSION['user'])) {
-            echo json_encode(['authenticated' => true, 'user' => $_SESSION['user']]);
+            if (isSessionExpired($idleTimeoutSeconds)) {
+                destroySessionAndCookie();
+                echo json_encode([
+                    'authenticated' => false,
+                    'expired' => true,
+                    'idle_timeout_seconds' => $idleTimeoutSeconds,
+                ]);
+                exit;
+            }
+            echo json_encode([
+                'authenticated' => true,
+                'user' => $_SESSION['user'],
+                'idle_timeout_seconds' => $idleTimeoutSeconds,
+            ]);
         } else {
-            echo json_encode(['authenticated' => false]);
+            echo json_encode([
+                'authenticated' => false,
+                'idle_timeout_seconds' => $idleTimeoutSeconds,
+            ]);
         }
         exit;
     }
 
-    if ($action === 'logout' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
-        $_SESSION = [];
-        session_destroy();
+    if ($action === 'logout' && $method === 'POST') {
+        if (!requireFetchHeader()) {
+            http_response_code(403);
+            echo json_encode(['ok' => false, 'failed_step' => 'csrf_check', 'detail' => 'Cabecera de solicitud requerida.']);
+            exit;
+        }
+        destroySessionAndCookie();
         echo json_encode(['ok' => true]);
         exit;
     }
 
-    if ($action === 'login' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+    if ($action === 'login' && $method === 'POST') {
+        if (!requireFetchHeader()) {
+            http_response_code(403);
+            echo json_encode(['ok' => false, 'failed_step' => 'csrf_check', 'detail' => 'Cabecera de solicitud requerida.']);
+            exit;
+        }
         $payload = json_decode((string) file_get_contents('php://input'), true);
         $candidateKey = trim((string) ($payload['api_key'] ?? ''));
         if ($candidateKey === '') {
@@ -90,7 +153,12 @@ if (isset($_GET['auth'])) {
             session_regenerate_id(true);
             $_SESSION['api_key'] = $candidateKey;
             $_SESSION['user'] = $userData;
-            echo json_encode(['ok' => true, 'user' => $userData]);
+            $_SESSION['last_activity'] = time();
+            echo json_encode([
+                'ok' => true,
+                'user' => $userData,
+                'idle_timeout_seconds' => $idleTimeoutSeconds,
+            ]);
         } else {
             echo $res['body'];
         }
@@ -106,14 +174,39 @@ if (isset($_GET['api'])) {
     header('Content-Type: application/json; charset=utf-8');
     $endpoint = (string) $_GET['api'];
 
-    if (!preg_match('#^/(auth/me|catalogs|tickets(?:/[A-Za-z0-9_-]+(?:/(?:status|assign|work-logs|bitacora))?)?)$#', $endpoint)) {
+    if (!preg_match('#^/(auth/me|catalogs|tickets(?:/[A-Za-z0-9_-]+(?:/(?:status|assign|work-logs|bitacora(?:/sections/(?:investigacion|causa_raiz|solucion))?))?)?)$#', $endpoint)) {
         http_response_code(400);
         echo json_encode(['ok' => false, 'failed_step' => 'web_proxy', 'detail' => 'Ruta de API no permitida.']);
         exit;
     }
 
-    $sessionKey = $_SESSION['api_key'] ?? '';
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
     $headerKey = !empty($_SERVER['HTTP_X_API_KEY']) ? trim((string) $_SERVER['HTTP_X_API_KEY']) : '';
+
+    if ($headerKey === '') {
+        if (in_array($method, ['POST', 'PATCH', 'PUT', 'DELETE'], true) && !requireFetchHeader()) {
+            http_response_code(403);
+            echo json_encode([
+                'ok' => false,
+                'failed_step' => 'csrf_check',
+                'detail' => 'Cabecera de solicitud requerida.',
+            ]);
+            exit;
+        }
+
+        if (!empty($_SESSION['api_key']) && isSessionExpired($idleTimeoutSeconds)) {
+            destroySessionAndCookie();
+            http_response_code(401);
+            echo json_encode([
+                'ok' => false,
+                'failed_step' => 'session_expired',
+                'detail' => 'Sesión cerrada por inactividad.',
+            ]);
+            exit;
+        }
+    }
+
+    $sessionKey = $_SESSION['api_key'] ?? '';
     $activeKey = $headerKey !== '' ? $headerKey : $sessionKey;
 
     if ($activeKey === '') {
@@ -126,7 +219,10 @@ if (isset($_GET['api'])) {
         exit;
     }
 
-    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    if ($headerKey === '') {
+        $_SESSION['last_activity'] = time();
+    }
+
     $queryParams = $_GET;
     unset($queryParams['api']);
     $queryString = !empty($queryParams) ? '?' . http_build_query($queryParams) : '';

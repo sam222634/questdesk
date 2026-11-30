@@ -1,8 +1,19 @@
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+import json
 import re
 from app.config import settings
+
+
+def write_bitacora_atomic(ticket_code: str, content: str) -> str:
+    target_dir: Path = settings.bitacoras_dir
+    target_dir.mkdir(parents=True, exist_ok=True)
+    file_name = f"{ticket_code.upper()}.md"
+    tmp_path = target_dir / f".{file_name}.tmp"
+    tmp_path.write_text(content, encoding="utf-8")
+    tmp_path.replace(target_dir / file_name)
+    return f"bitacoras/{file_name}"
 
 
 def _neutralize_description(description: str) -> str:
@@ -21,28 +32,31 @@ def generate_bitacora_markdown(
     estimated_points: int,
     channel: str,
     sender_email: Optional[str] = None,
+    status_name: str = "ASSIGNED",
 ) -> str:
     target_dir: Path = settings.bitacoras_dir
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    file_name = f"{ticket_code}.md"
+    code = ticket_code.upper()
+    file_name = f"{code}.md"
     file_path = target_dir / file_name
     now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     if not file_path.exists():
+        safe_title = json.dumps(title.replace("\r", " ").replace("\n", " "), ensure_ascii=False)
         sender_line = f"\nsender_email: {sender_email}" if sender_email else ""
         content = f"""---
-ticket_code: {ticket_code}
-title: "{title.replace('"', '\\"')}"
+ticket_code: {code}
+title: {safe_title}
 queue: {queue_slug}
 priority: {priority_name}
 estimated_points: {estimated_points}
 source_channel: {channel}{sender_line}
 created_at: {now_iso}
-status: NEW
+status: {status_name}
 ---
 
-# {ticket_code}: {title}
+# {code}: {title}
 
 ## 1. Descripción del Ticket
 {_neutralize_description(description)}
@@ -61,25 +75,35 @@ _Pendiente de documentar._
 ## 4. Solución Aplicada y Verificación
 _Pendiente de documentar al resolver el ticket._
 """
-        file_path.write_text(content, encoding="utf-8")
+        return write_bitacora_atomic(code, content)
 
     return f"bitacoras/{file_name}"
 
 
 def update_bitacora_status(ticket_code: str, new_status: str) -> None:
-    file_path = settings.bitacoras_dir / f"{ticket_code}.md"
+    code = ticket_code.upper()
+    file_path = settings.bitacoras_dir / f"{code}.md"
     if not file_path.exists():
         return
 
     content = file_path.read_text(encoding="utf-8")
-    updated = re.sub(
-        r"(?m)^status:\s*\S+$",
-        f"status: {new_status}",
-        content,
-        count=1,
-    )
-    if updated != content:
-        file_path.write_text(updated, encoding="utf-8")
+    lines = content.replace("\r\n", "\n").split("\n")
+    if not lines or lines[0].strip() != "---":
+        return
+
+    end_idx = None
+    for idx in range(1, len(lines)):
+        if lines[idx].strip() == "---":
+            end_idx = idx
+            break
+    if end_idx is None:
+        return
+
+    frontmatter = "\n".join(lines[1:end_idx])
+    updated_fm = re.sub(r"(?m)^status:\s*\S+$", f"status: {new_status}", frontmatter, count=1)
+    if updated_fm != frontmatter:
+        updated_content = "\n".join(["---", updated_fm, "---", *lines[end_idx + 1 :]])
+        write_bitacora_atomic(code, updated_content)
 
 
 def read_bitacora_markdown(ticket_code: str) -> str:
@@ -182,13 +206,3 @@ def apply_section_update(text: str, key: str, content: str, mode: str) -> str:
         parts.append(bodies.get(skey, "") or EMPTY_SECTION_TEXT)
         parts.append("")
     return "\n".join(parts)
-
-
-def write_bitacora_atomic(ticket_code: str, content: str) -> str:
-    target_dir: Path = settings.bitacoras_dir
-    target_dir.mkdir(parents=True, exist_ok=True)
-    file_name = f"{ticket_code.upper()}.md"
-    tmp_path = target_dir / f".{file_name}.tmp"
-    tmp_path.write_text(content, encoding="utf-8")
-    tmp_path.replace(target_dir / file_name)
-    return f"bitacoras/{file_name}"

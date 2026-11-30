@@ -2,6 +2,9 @@ let currentUser = null;
 let catalogs = { queues: [], statuses: [], priorities: [], users: [] };
 let allTickets = [];
 let selectedTicketCode = null;
+let idleTimeoutMs = 15 * 60 * 1000;
+let idleTimerId = null;
+let lastActivityResetMs = 0;
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -91,21 +94,97 @@ function renderMarkdownPreview(md) {
   return html;
 }
 
-async function checkSession() {
+function clearClientState() {
+  currentUser = null;
+  catalogs = { queues: [], statuses: [], priorities: [], users: [] };
+  allTickets = [];
+  selectedTicketCode = null;
+  lastActivityResetMs = 0;
+
+  const clearIds = [
+    'ticketsTableBody',
+    'bitacoraSections',
+    'workLogsContainer',
+    'auditLogsContainer',
+    'quickStatusActions',
+    'queueDistribution',
+  ];
+  clearIds.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = '';
+  });
+
+  const inspectorContent = document.getElementById('inspectorContent');
+  const inspectorEmpty = document.getElementById('inspectorEmpty');
+  if (inspectorContent) inspectorContent.style.display = 'none';
+  if (inspectorEmpty) inspectorEmpty.style.display = 'block';
+
+  ['ticketForm', 'formChangeStatus', 'formDelegateTicket', 'formAddWorkLog', 'loginForm'].forEach(id => {
+    const form = document.getElementById(id);
+    if (form) form.reset();
+  });
+
+  try {
+    sessionStorage.clear();
+  } catch (_err) {
+    // Ignorar si el navegador restringe sessionStorage
+  }
+}
+
+function stopIdleTimer() {
+  if (idleTimerId !== null) {
+    clearTimeout(idleTimerId);
+    idleTimerId = null;
+  }
+}
+
+function resetIdleTimer() {
+  if (!currentUser) return;
+  stopIdleTimer();
+  idleTimerId = setTimeout(() => {
+    handleLogout(true);
+  }, idleTimeoutMs);
+}
+
+function recordUserActivity() {
+  if (!currentUser) return;
+  const now = Date.now();
+  if (now - lastActivityResetMs < 5000) return;
+  lastActivityResetMs = now;
+  resetIdleTimer();
+}
+
+async function handleExpiredSession() {
+  stopIdleTimer();
+  clearClientState();
+  await checkSession(true);
+}
+
+async function checkSession(expiredNotice = false) {
   const res = await fetch('/?auth=status');
   const data = await res.json().catch(() => ({ authenticated: false }));
+  if (Number(data.idle_timeout_seconds) > 0) {
+    idleTimeoutMs = Number(data.idle_timeout_seconds) * 1000;
+  }
+
   if (data.authenticated && data.user) {
     currentUser = data.user;
     document.getElementById('loginScreen').style.display = 'none';
     document.getElementById('appScreen').style.display = 'block';
     document.getElementById('userDisplayName').textContent = `${currentUser.display_name} (${currentUser.username})`;
     document.getElementById('userRoleBadge').textContent = currentUser.role;
+    lastActivityResetMs = Date.now();
+    resetIdleTimer();
     await loadCatalogs();
     await loadTickets();
   } else {
-    currentUser = null;
+    stopIdleTimer();
+    clearClientState();
     document.getElementById('appScreen').style.display = 'none';
     document.getElementById('loginScreen').style.display = 'flex';
+    if (data.expired || expiredNotice) {
+      showError('Tu sesión se cerró automáticamente por inactividad.', 'loginError');
+    }
   }
 }
 
@@ -115,7 +194,10 @@ async function handleLogin(e) {
   const apiKey = document.getElementById('loginApiKey').value;
   const res = await fetch('/?auth=login', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'fetch'
+    },
     body: JSON.stringify({ api_key: apiKey })
   });
   const data = await res.json().catch(() => ({}));
@@ -127,12 +209,14 @@ async function handleLogin(e) {
   }
 }
 
-async function handleLogout() {
-  await fetch('/?auth=logout', { method: 'POST' });
-  selectedTicketCode = null;
-  document.getElementById('inspectorContent').style.display = 'none';
-  document.getElementById('inspectorEmpty').style.display = 'block';
-  await checkSession();
+async function handleLogout(fromIdle = false) {
+  stopIdleTimer();
+  await fetch('/?auth=logout', {
+    method: 'POST',
+    headers: { 'X-Requested-With': 'fetch' }
+  }).catch(() => {});
+  clearClientState();
+  await checkSession(fromIdle === true);
 }
 
 async function loadCatalogs() {
@@ -257,7 +341,7 @@ async function loadTickets() {
   const data = await res.json().catch(() => []);
   if (!res.ok) {
     if (res.status === 401) {
-      await checkSession();
+      await handleExpiredSession();
       return;
     }
     showError(`Error al consultar tickets [${data.failed_step || 'api'}]: ${data.detail || 'Error'}`);
@@ -282,6 +366,11 @@ async function selectTicket(code, switchTabToBitacora = false) {
     fetch(`/?api=/tickets/${encodeURIComponent(code)}`),
     fetch(`/?api=/tickets/${encodeURIComponent(code)}/bitacora`)
   ]);
+
+  if (detailRes.status === 401 || bitacoraRes.status === 401) {
+    await handleExpiredSession();
+    return;
+  }
 
   if (!detailRes.ok) {
     const err = await detailRes.json().catch(() => ({}));
@@ -395,9 +484,16 @@ async function saveBitacoraSection(key, mode) {
   if (mode === 'append' && !content.trim()) return;
   const res = await fetch(`/?api=/tickets/${encodeURIComponent(selectedTicketCode)}/bitacora/sections/${encodeURIComponent(key)}`, {
     method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'fetch'
+    },
     body: JSON.stringify({ content, mode })
   });
+  if (res.status === 401) {
+    await handleExpiredSession();
+    return;
+  }
   if (res.ok) {
     showNotice(`Bloque guardado en ${selectedTicketCode}.md y auditado.`);
     await selectTicket(selectedTicketCode, false);
@@ -425,10 +521,17 @@ async function createTicket(e) {
 
   const res = await fetch('/?api=/tickets', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'fetch'
+    },
     body: JSON.stringify(payload)
   });
 
+  if (res.status === 401) {
+    await handleExpiredSession();
+    return;
+  }
   if (res.ok) {
     const created = await res.json();
     document.getElementById('ticketForm').reset();
@@ -447,9 +550,16 @@ async function changeStatus(statusName, notes = null) {
   showError(null);
   const res = await fetch(`/?api=/tickets/${encodeURIComponent(selectedTicketCode)}/status`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'fetch'
+    },
     body: JSON.stringify({ status_name: statusName, notes })
   });
+  if (res.status === 401) {
+    await handleExpiredSession();
+    return;
+  }
   if (res.ok) {
     showNotice(`Estado de ${selectedTicketCode} actualizado a ${statusName}.`);
     await loadTickets();
@@ -468,9 +578,16 @@ async function delegateTicket(e) {
 
   const res = await fetch(`/?api=/tickets/${encodeURIComponent(selectedTicketCode)}/assign`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'fetch'
+    },
     body: JSON.stringify({ target_user_uuid: targetUuid, notes })
   });
+  if (res.status === 401) {
+    await handleExpiredSession();
+    return;
+  }
   if (res.ok) {
     const data = await res.json();
     document.getElementById('delegateNotes').value = '';
@@ -489,9 +606,16 @@ async function addWorkLog(e) {
   const notes = document.getElementById('workLogNotes').value;
   const res = await fetch(`/?api=/tickets/${encodeURIComponent(selectedTicketCode)}/work-logs`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Requested-With': 'fetch'
+    },
     body: JSON.stringify({ notes })
   });
+  if (res.status === 401) {
+    await handleExpiredSession();
+    return;
+  }
   if (res.ok) {
     document.getElementById('workLogNotes').value = '';
     showNotice(`Sesión registrada en ${selectedTicketCode}.`);
@@ -512,7 +636,11 @@ function activateTab(tabId) {
 }
 
 document.getElementById('loginForm').addEventListener('submit', handleLogin);
-document.getElementById('btnLogout').addEventListener('click', handleLogout);
+document.getElementById('btnLogout').addEventListener('click', () => handleLogout(false));
+
+['mousemove', 'keydown', 'click', 'scroll', 'touchstart'].forEach(evt => {
+  document.addEventListener(evt, recordUserActivity, { passive: true });
+});
 
 document.getElementById('btnOpenNewTicket').addEventListener('click', () => {
   document.getElementById('modalNewTicket').style.display = 'flex';

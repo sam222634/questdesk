@@ -330,6 +330,7 @@ class PostgresTicketRepository(AbstractTicketRepository):
                             estimated_points=payload.estimated_points,
                             channel=payload.channel.upper(),
                             sender_email=payload.sender_email,
+                            status_name=status["status_name"],
                         )
 
                 return {
