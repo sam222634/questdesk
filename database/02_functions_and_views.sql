@@ -483,7 +483,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- 3.9 Ultimo usuario que creo o asigno el ticket (para devolverlo a quien lo delego)
+-- 3.9 Ultimo usuario activo que creo o asigno el ticket (excluyendo al responsable actual)
 CREATE OR REPLACE FUNCTION fn_get_last_delegator(p_ticket_id BIGINT)
 RETURNS TABLE (user_id INT, user_uuid UUID, username VARCHAR, display_name VARCHAR) AS $$
 BEGIN
@@ -491,7 +491,10 @@ BEGIN
     SELECT u.id, u.user_uuid, u.username, u.display_name
     FROM ticket_audit_log a
     JOIN users u ON u.username = a.actor
-    WHERE a.ticket_id = p_ticket_id AND a.action IN ('CREATED', 'ASSIGNED')
+    WHERE a.ticket_id = p_ticket_id
+      AND a.action IN ('CREATED', 'ASSIGNED')
+      AND u.is_active = TRUE
+      AND u.id <> (SELECT t.assigned_user_id FROM tickets t WHERE t.id = p_ticket_id)
     ORDER BY a.created_at DESC, a.id DESC
     LIMIT 1;
 END;

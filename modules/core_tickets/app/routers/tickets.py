@@ -71,6 +71,15 @@ def create_ticket_from_email_webhook(
     return repo.create_ticket(ticket_in, requester=current_user)
 
 
+@router.get("/summary")
+def get_tickets_summary(
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    repo: AbstractTicketRepository = Depends(get_ticket_repository),
+):
+    """Devuelve métricas agregadas y distribución por área sobre todos los tickets autorizados."""
+    return repo.get_tickets_summary(requester=current_user)
+
+
 @router.get("/{ticket_code}")
 def get_ticket_detail(
     ticket_code: str,

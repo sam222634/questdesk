@@ -255,54 +255,25 @@ async function loadCatalogs() {
   document.getElementById('btnOpenNewTicket').style.display = catalogs.can_create ? '' : 'none';
 }
 
-function updateDashboardKPIs(tickets) {
-  let countNew = 0;
-  let countInProgress = 0;
-  let countBlocked = 0;
-  let countHighPrio = 0;
-  let countResolved = 0;
-  let totalMinutes = 0;
-  let totalPoints = 0;
-  const byQueue = {};
-
-  for (const t of tickets) {
-    totalMinutes += Number(t.total_minutes || 0);
-    totalPoints += Number(t.estimated_points || 0);
-    byQueue[t.queue_name] = (byQueue[t.queue_name] || 0) + 1;
-
-    if (t.is_closed) {
-      countResolved++;
-    } else {
-      if (t.status_name === 'NEW' || t.status_name === 'ASSIGNED') countNew++;
-      if (t.status_name === 'IN_PROGRESS') countInProgress++;
-      if (t.status_name === 'BLOCKED') countBlocked++;
-      if (t.priority_name === 'HIGH' || t.priority_name === 'CRITICAL') countHighPrio++;
-    }
-  }
-
-  document.getElementById('kpiNew').textContent = String(countNew);
-  document.getElementById('kpiInProgress').textContent = String(countInProgress);
-  document.getElementById('kpiBlocked').textContent = String(countBlocked);
-  document.getElementById('kpiHighPrio').textContent = String(countHighPrio);
-  document.getElementById('kpiResolved').textContent = String(countResolved);
-  document.getElementById('kpiEffort').textContent = `${totalMinutes}m / ${totalPoints} pts`;
+function updateDashboardKPIs(summary) {
+  const s = summary || {};
+  document.getElementById('kpiNew').textContent = String(Number(s.count_new || 0));
+  document.getElementById('kpiInProgress').textContent = String(Number(s.count_in_progress || 0));
+  document.getElementById('kpiBlocked').textContent = String(Number(s.count_blocked || 0));
+  document.getElementById('kpiHighPrio').textContent = String(Number(s.count_high_prio || 0));
+  document.getElementById('kpiResolved').textContent = String(Number(s.count_resolved || 0));
+  document.getElementById('kpiEffort').textContent = `${Number(s.total_minutes || 0)}m / ${Number(s.total_points || 0)} pts`;
 
   const distContainer = document.getElementById('queueDistribution');
-  const entries = Object.entries(byQueue);
-  distContainer.innerHTML = entries.length
-    ? entries.map(([qName, count]) => `<span class="queue-pill"><strong>${escapeHtml(qName)}:</strong> ${count}</span>`).join('')
+  const byQueue = Array.isArray(s.by_queue) ? s.by_queue : [];
+  distContainer.innerHTML = byQueue.length
+    ? byQueue.map(q => `<span class="queue-pill"><strong>${escapeHtml(q.queue_name)}:</strong> ${Number(q.count)}</span>`).join('')
     : '<span>Sin distribución por área</span>';
 }
 
 function renderTicketsTable() {
   const search = document.getElementById('filterSearch').value.trim().toLowerCase();
-  const includeClosed = document.getElementById('showClosed').checked;
-  const queueFilter = document.getElementById('filterQueue').value;
-  const statusFilter = document.getElementById('filterStatus').value;
   const filtered = allTickets.filter(t => {
-    if (statusFilter && t.status_name !== statusFilter) return false;
-    if (!statusFilter && !includeClosed && t.is_closed) return false;
-    if (queueFilter && t.queue_slug !== queueFilter) return false;
     if (!search) return true;
     return (
       String(t.ticket_code).toLowerCase().includes(search) ||
@@ -337,19 +308,40 @@ function renderTicketsTable() {
 }
 
 async function loadTickets() {
-  const res = await fetch('/?api=/tickets&include_closed=true');
-  const data = await res.json().catch(() => []);
-  if (!res.ok) {
-    if (res.status === 401) {
-      await handleExpiredSession();
-      return;
-    }
-    showError(`Error al consultar tickets [${data.failed_step || 'api'}]: ${data.detail || 'Error'}`);
+  const includeClosed = document.getElementById('showClosed').checked;
+  const queue = document.getElementById('filterQueue').value;
+  const status = document.getElementById('filterStatus').value;
+
+  const params = new URLSearchParams({ include_closed: String(includeClosed) });
+  if (queue) params.set('queue', queue);
+  if (status) params.set('status', status);
+
+  const [summaryRes, ticketsRes] = await Promise.all([
+    fetch('/?api=/tickets/summary'),
+    fetch(`/?api=/tickets&${params.toString()}`)
+  ]);
+
+  if (summaryRes.status === 401 || ticketsRes.status === 401) {
+    await handleExpiredSession();
     return;
   }
 
-  allTickets = Array.isArray(data) ? data : [];
-  updateDashboardKPIs(allTickets);
+  const [summaryData, ticketsData] = await Promise.all([
+    summaryRes.json().catch(() => ({})),
+    ticketsRes.json().catch(() => [])
+  ]);
+
+  if (!summaryRes.ok) {
+    showError(`Error al consultar métricas [${summaryData.failed_step || 'summary'}]: ${summaryData.detail || 'Error'}`);
+    return;
+  }
+  if (!ticketsRes.ok) {
+    showError(`Error al consultar tickets [${ticketsData.failed_step || 'api'}]: ${ticketsData.detail || 'Error'}`);
+    return;
+  }
+
+  allTickets = Array.isArray(ticketsData) ? ticketsData : [];
+  updateDashboardKPIs(summaryData);
   renderTicketsTable();
 
   if (selectedTicketCode) {
@@ -651,9 +643,9 @@ document.getElementById('btnCloseNewTicket').addEventListener('click', () => {
 document.getElementById('ticketForm').addEventListener('submit', createTicket);
 
 document.getElementById('filterSearch').addEventListener('input', renderTicketsTable);
-document.getElementById('filterQueue').addEventListener('change', renderTicketsTable);
-document.getElementById('filterStatus').addEventListener('change', renderTicketsTable);
-document.getElementById('showClosed').addEventListener('change', renderTicketsTable);
+document.getElementById('filterQueue').addEventListener('change', loadTickets);
+document.getElementById('filterStatus').addEventListener('change', loadTickets);
+document.getElementById('showClosed').addEventListener('change', loadTickets);
 
 document.getElementById('ticketsTableBody').addEventListener('click', (e) => {
   const row = e.target.closest('tr[data-ticket-code]');

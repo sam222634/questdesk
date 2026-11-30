@@ -37,6 +37,7 @@ services:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
       - ./modules/core_tickets/app:/app/app
+      - ./modules/core_tickets/tests:/app/tests:ro
       - ./bitacoras:/data/bitacoras
     networks:
       - backend_db_net

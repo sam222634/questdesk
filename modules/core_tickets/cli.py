@@ -12,13 +12,21 @@ import urllib.parse
 import urllib.request
 
 API_BASE = os.environ.get("QUESTDESK_API_URL", "http://localhost:8000/api/v1")
-API_KEY = os.environ.get("QUESTDESK_API_KEY", "questdesk-local-dev-key")
+
+
+def _get_api_key() -> str:
+    key = os.environ.get("QUESTDESK_API_KEY", "").strip()
+    if not key:
+        print("Define la variable de entorno QUESTDESK_API_KEY antes de usar la CLI.", file=sys.stderr)
+        sys.exit(1)
+    return key
 
 
 def _request(method: str, path: str, data: dict | None = None):
+    api_key = _get_api_key()
     url = f"{API_BASE}{path}"
     body = json.dumps(data).encode("utf-8") if data is not None else None
-    headers = {"X-API-Key": API_KEY}
+    headers = {"X-API-Key": api_key}
     if body:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
@@ -90,6 +98,39 @@ def cmd_delegate(args):
     print(f"{res['ticket_code']} delegado por {res['delegated_by']} a {res['new_assignee_display_name']}")
 
 
+def cmd_users(_args):
+    cat = _request("GET", "/catalogs")
+    print(f"Modo: {cat.get('mode', 'enterprise')} | Puede crear tickets: {cat.get('can_create', False)}")
+    users = cat.get("users", [])
+    if not users:
+        print("No tienes usuarios disponibles para asignar.")
+        return
+    print(f"{'UUID':<38} {'USERNAME':<16} {'ROL':<12} NOMBRE")
+    print("-" * 88)
+    for u in users:
+        print(f"{u['user_uuid']:<38} {u['username']:<16} {u['role']:<12} {u['display_name']}")
+
+
+def cmd_bitacora(args):
+    if args.section:
+        if args.text is None:
+            print("Debes indicar --text cuando especificas --section.", file=sys.stderr)
+            sys.exit(1)
+        res = _request(
+            "PUT",
+            f"/tickets/{args.code}/bitacora/sections/{args.section}",
+            {"content": args.text, "mode": args.mode},
+        )
+        print(f"{res['ticket_code']} [{res['section']}] actualizado en {res['uri']}")
+        return
+
+    res = _request("GET", f"/tickets/{args.code}/bitacora")
+    print(f"Bitácora: {res['uri']}")
+    for s in res.get("sections", []):
+        tag = "editable" if s["editable"] else "solo lectura"
+        print(f"\n## {s['number']}. {s['title']} ({s['key']} - {tag})\n{s['content']}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="QuestDesk CLI — Gestor de Tickets")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -120,6 +161,14 @@ def main():
     p_del.add_argument("user_uuid", help="UUID del usuario destino")
     p_del.add_argument("-n", "--notes", help="Motivo de la delegación")
 
+    sub.add_parser("users", help="Listar usuarios asignables y modo activo")
+
+    p_bit = sub.add_parser("bitacora", help="Leer o actualizar bloques de la bitácora Markdown")
+    p_bit.add_argument("code", help="Código del ticket (ej. DEV-0001)")
+    p_bit.add_argument("--section", choices=["investigacion", "causa_raiz", "solucion"], help="Bloque a modificar")
+    p_bit.add_argument("--text", help="Contenido Markdown para el bloque")
+    p_bit.add_argument("--mode", choices=["replace", "append"], default="replace", help="Reemplazar o agregar al final")
+
     args = parser.parse_args()
     if args.cmd == "list":
         cmd_list(args)
@@ -131,6 +180,10 @@ def main():
         cmd_status(args, "RESOLVED")
     elif args.cmd == "delegate":
         cmd_delegate(args)
+    elif args.cmd == "users":
+        cmd_users(args)
+    elif args.cmd == "bitacora":
+        cmd_bitacora(args)
 
 
 if __name__ == "__main__":

@@ -158,6 +158,51 @@ class PostgresTicketRepository(AbstractTicketRepository):
             cur.execute(query, params)
             return [_with_permissions(r, requester) for r in cur.fetchall()]
 
+    def get_tickets_summary(self, requester: AuthenticatedUser) -> Dict[str, Any]:
+        conditions: List[str] = []
+        params: List[Any] = []
+        if requester.role.upper() != "ADMIN":
+            conditions.append("(t.assigned_user_id = %s OR uh.manager_id = %s)")
+            params.extend([requester.user_id, requester.user_id])
+
+        where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        kpi_query = f"""
+            SELECT
+                COALESCE(COUNT(*) FILTER (WHERE NOT s.is_closed AND s.name IN ('NEW', 'ASSIGNED')), 0)::INT AS count_new,
+                COALESCE(COUNT(*) FILTER (WHERE NOT s.is_closed AND s.name = 'IN_PROGRESS'), 0)::INT AS count_in_progress,
+                COALESCE(COUNT(*) FILTER (WHERE NOT s.is_closed AND s.name = 'BLOCKED'), 0)::INT AS count_blocked,
+                COALESCE(COUNT(*) FILTER (WHERE NOT s.is_closed AND p.name IN ('HIGH', 'CRITICAL')), 0)::INT AS count_high_prio,
+                COALESCE(COUNT(*) FILTER (WHERE s.is_closed), 0)::INT AS count_resolved,
+                COALESCE(SUM(t.estimated_points), 0)::INT AS total_points,
+                COALESCE(SUM(COALESCE(wl.mins, 0)), 0)::INT AS total_minutes
+            FROM tickets t
+            JOIN ticket_statuses s ON s.id = t.status_id
+            JOIN ticket_priorities p ON p.id = t.priority_id
+            LEFT JOIN user_hierarchy uh ON uh.user_id = t.assigned_user_id
+            LEFT JOIN (
+                SELECT ticket_id, SUM(duration_minutes) AS mins
+                FROM ticket_work_logs
+                GROUP BY ticket_id
+            ) wl ON wl.ticket_id = t.id
+            {where_clause}
+        """
+        queue_query = f"""
+            SELECT q.slug AS queue_slug, q.name AS queue_name, COUNT(*)::INT AS count
+            FROM tickets t
+            JOIN ticket_queues q ON q.id = t.queue_id
+            LEFT JOIN user_hierarchy uh ON uh.user_id = t.assigned_user_id
+            {where_clause}
+            GROUP BY q.slug, q.name
+            ORDER BY q.name
+        """
+        with get_db_connection() as conn, conn.cursor() as cur:
+            cur.execute(kpi_query, params)
+            kpis = cur.fetchone()
+            cur.execute(queue_query, params)
+            by_queue = cur.fetchall()
+
+        return {**kpis, "by_queue": by_queue}
+
     def get_ticket_detail(self, ticket_code: str, requester: AuthenticatedUser) -> Dict[str, Any]:
         current_step = "get_ticket_detail"
         try:

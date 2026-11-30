@@ -67,6 +67,10 @@ class AbstractTicketRepository(ABC):
         raise NotImplementedError
 
     @abstractmethod
+    def get_tickets_summary(self, requester: AuthenticatedUser) -> Dict[str, Any]:
+        raise NotImplementedError
+
+    @abstractmethod
     def get_ticket_detail(self, ticket_code: str, requester: AuthenticatedUser) -> Dict[str, Any]:
         raise NotImplementedError
 

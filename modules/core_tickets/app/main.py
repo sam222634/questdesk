@@ -1,15 +1,28 @@
+from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse
 from app.config import settings
+from app.database import close_db_pool, init_db_pool
 from app.repositories import RepositoryError
 from app.routers import catalogs, tickets
 from app.schemas import AuthenticatedUser
 from app.security import get_current_user
 
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db_pool()
+    try:
+        yield
+    finally:
+        close_db_pool()
+
+
 app = FastAPI(
     title=settings.app_title,
     version=settings.app_version,
     description="Módulo 1: Intermediario API de Tickets con Patrón Repositorio y Transacciones ACID.",
+    lifespan=lifespan,
 )
 
 
