@@ -54,7 +54,7 @@ services:
       CORE_API_URL: http://core-tickets:8000/api/v1
       SESSION_IDLE_TIMEOUT: ${SESSION_IDLE_TIMEOUT:-900}
     ports:
-      - "127.0.0.1:${WEB_PORT:-8080}:8080"
+      - "${WEB_BIND_HOST:-127.0.0.3}:${WEB_PORT:-8080}:8080"
     volumes:
       - ./modules/web_ui/public:/var/www/html:ro
     networks:
