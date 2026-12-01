@@ -126,8 +126,8 @@ function clearClientState() {
 
   try {
     sessionStorage.clear();
-  } catch (_err) {
-    // Ignorar si el navegador restringe sessionStorage
+  } catch (err) {
+    console.warn('No se pudo limpiar sessionStorage:', err);
   }
 }
 
@@ -214,13 +214,19 @@ async function handleLogout(fromIdle = false) {
   await fetch('/?auth=logout', {
     method: 'POST',
     headers: { 'X-Requested-With': 'fetch' }
-  }).catch(() => {});
+  }).catch((err) => {
+    console.warn('No se pudo notificar el cierre de sesión al servidor:', err);
+  });
   clearClientState();
   await checkSession(fromIdle === true);
 }
 
 async function loadCatalogs() {
   const res = await fetch('/?api=/catalogs');
+  if (res.status === 401) {
+    await handleExpiredSession();
+    return;
+  }
   if (!res.ok) return;
   catalogs = await res.json();
 

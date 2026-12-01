@@ -18,6 +18,9 @@ def test_reglas_empresa_delegacion_solo_lectura_y_summary(tmp_path, monkeypatch)
     monkeypatch.setattr(settings, "bitacoras_dir", tmp_path)
     monkeypatch.setattr(settings, "questdesk_mode", "enterprise")
     created_codes = []
+    with get_db_connection() as conn, conn.cursor() as cur:
+        cur.execute("SELECT next_seq FROM ticket_queues WHERE slug = 'dev'")
+        prev_dev_seq = cur.fetchone()["next_seq"]
 
     try:
         with TestClient(app) as client:
@@ -145,3 +148,7 @@ def test_reglas_empresa_delegacion_solo_lectura_y_summary(tmp_path, monkeypatch)
                 with conn.transaction():
                     with conn.cursor() as cur:
                         cur.execute("DELETE FROM tickets WHERE ticket_code = ANY(%s)", (created_codes,))
+                        cur.execute(
+                            "UPDATE ticket_queues SET next_seq = %s WHERE slug = 'dev' AND next_seq = %s",
+                            (prev_dev_seq, prev_dev_seq + len(created_codes)),
+                        )
