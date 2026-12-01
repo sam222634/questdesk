@@ -124,6 +124,11 @@ function clearClientState() {
     if (form) form.reset();
   });
 
+  const modalUsers = document.getElementById('modalUsersAdmin');
+  if (modalUsers) modalUsers.style.display = 'none';
+  const btnUsers = document.getElementById('btnOpenUsersAdmin');
+  if (btnUsers) btnUsers.style.display = 'none';
+
   try {
     sessionStorage.clear();
   } catch (err) {
@@ -173,6 +178,11 @@ async function checkSession(expiredNotice = false) {
     document.getElementById('appScreen').style.display = 'block';
     document.getElementById('userDisplayName').textContent = `${currentUser.display_name} (${currentUser.username})`;
     document.getElementById('userRoleBadge').textContent = currentUser.role;
+    const btnUsers = document.getElementById('btnOpenUsersAdmin');
+    if (btnUsers) {
+      const canManage = currentUser.role === 'ADMIN' || currentUser.can_manage_users === true;
+      btnUsers.style.display = canManage ? '' : 'none';
+    }
     lastActivityResetMs = Date.now();
     resetIdleTimer();
     await loadCatalogs();

@@ -173,7 +173,7 @@ if (isset($_GET['api'])) {
     header('Content-Type: application/json; charset=utf-8');
     $endpoint = (string) $_GET['api'];
 
-    if (!preg_match('#^/(auth/me|catalogs|tickets(?:/[A-Za-z0-9_-]+(?:/(?:status|assign|work-logs|bitacora(?:/sections/(?:investigacion|causa_raiz|solucion))?))?)?)$#', $endpoint)) {
+    if (!preg_match('#^/(auth/me|catalogs|tickets(?:/[A-Za-z0-9_-]+(?:/(?:status|assign|work-logs|bitacora(?:/sections/(?:investigacion|causa_raiz|solucion))?))?)?|users(?:/deletion-requests(?:/[0-9a-fA-F-]+)?|/[0-9a-fA-F-]+(?:/(?:keys(?:/[0-9]+)?|deletion-requests))?)?)$#', $endpoint)) {
         http_response_code(400);
         echo json_encode(['ok' => false, 'failed_step' => 'web_proxy', 'detail' => 'Ruta de API no permitida.']);
         exit;
@@ -267,6 +267,7 @@ if (isset($_GET['api'])) {
           <span id="userRoleBadge" class="badge"></span>
         </div>
         <button type="button" id="btnOpenNewTicket" class="btn-primary">Nuevo Ticket</button>
+        <button type="button" id="btnOpenUsersAdmin" class="secondary" style="display:none;">Usuarios y Llaves</button>
         <button type="button" id="btnLogout" class="secondary">Cerrar Sesión</button>
       </div>
     </header>
@@ -471,6 +472,113 @@ if (isset($_GET['api'])) {
     </div>
   </div>
 
+  <div id="modalUsersAdmin" class="modal-backdrop" style="display:none;">
+    <div class="modal-card modal-card-wide">
+      <div class="card-header-row">
+        <h3>Administración de Usuarios y Credenciales</h3>
+        <button type="button" id="btnCloseUsersAdmin" class="secondary">Cerrar</button>
+      </div>
+
+      <div id="usersAdminError" class="alert" role="alert"></div>
+      <div id="usersGeneratedKeyBox" class="notice" role="status"></div>
+
+      <div class="tabs-bar">
+        <button type="button" class="users-tab-btn active" data-users-tab="tabUsersList">Usuarios y Llaves</button>
+        <button type="button" class="users-tab-btn" data-users-tab="tabDeletionRequests">Solicitudes de Baja</button>
+      </div>
+
+      <div id="tabUsersList" class="users-tab-pane">
+        <form id="formUserCreateEdit" class="subcard" style="margin-bottom:1rem;">
+          <h4 id="userFormTitle">Nuevo Usuario</h4>
+          <input type="hidden" id="editUserUuid" />
+          <div class="form-row-2">
+            <div>
+              <label for="userUsername">Usuario (username)</label>
+              <input type="text" id="userUsername" required minlength="3" maxlength="50" placeholder="ej. soporte_01" />
+            </div>
+            <div>
+              <label for="userDisplayName">Nombre visible</label>
+              <input type="text" id="userDisplayName" required minlength="2" maxlength="100" placeholder="Nombre completo" />
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div>
+              <label for="userEmail">Correo electrónico (opcional)</label>
+              <input type="email" id="userEmail" maxlength="255" placeholder="usuario@empresa.local" />
+            </div>
+            <div>
+              <label for="userRole">Rol</label>
+              <select id="userRole">
+                <option value="AGENT">AGENT</option>
+                <option value="SUPERVISOR">SUPERVISOR</option>
+                <option value="ADMIN">ADMIN</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row-2">
+            <div>
+              <label for="userManagerUuid">Supervisor directo</label>
+              <select id="userManagerUuid">
+                <option value="">Sin supervisor</option>
+              </select>
+            </div>
+            <div id="userDeviceLabelWrap">
+              <label for="userDeviceLabel">Etiqueta de llave inicial</label>
+              <input type="text" id="userDeviceLabel" value="pc_principal" maxlength="50" />
+            </div>
+          </div>
+          <div class="form-row-2" style="align-items:center;">
+            <label class="toggle-closed" id="userCanManageWrap">
+              <input type="checkbox" id="userCanManage" />
+              Permitir gestionar usuarios (sin borrar)
+            </label>
+            <div style="display:flex;gap:0.5rem;justify-content:flex-end;">
+              <button type="button" id="btnResetUserForm" class="secondary">Limpiar</button>
+              <button type="submit" class="btn-primary" id="btnSubmitUserForm">Guardar Usuario</button>
+            </div>
+          </div>
+        </form>
+
+        <div class="table-wrap" style="max-height:240px;overflow-y:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Usuario</th>
+                <th>Nombre</th>
+                <th>Rol</th>
+                <th>Supervisor</th>
+                <th>Llaves</th>
+                <th>Estado</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="usersAdminTableBody"></tbody>
+          </table>
+        </div>
+
+        <div id="userKeysPanel" class="subcard" style="display:none;margin-top:1rem;">
+          <div class="card-header-row">
+            <h4 id="userKeysTitle">Credenciales del usuario</h4>
+            <button type="button" id="btnCloseKeysPanel" class="secondary">Ocultar</button>
+          </div>
+          <form id="formCreateApiKey" class="form-row-2" style="align-items:end;margin-bottom:0.75rem;">
+            <div>
+              <label for="newKeyDeviceLabel">Etiqueta de dispositivo</label>
+              <input type="text" id="newKeyDeviceLabel" required maxlength="50" placeholder="ej. laptop_soporte" />
+            </div>
+            <button type="submit" class="btn-primary">Generar Nueva API Key</button>
+          </form>
+          <div id="userKeysList" class="logs-list"></div>
+        </div>
+      </div>
+
+      <div id="tabDeletionRequests" class="users-tab-pane" style="display:none;">
+        <div id="deletionRequestsList" class="logs-list"></div>
+      </div>
+    </div>
+  </div>
+
   <script src="/app.js"></script>
+  <script src="/users_admin.js"></script>
 </body>
 </html>

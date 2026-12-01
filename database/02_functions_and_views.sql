@@ -38,13 +38,15 @@ LEFT JOIN user_hierarchy uh ON uh.user_id = u.id;
 -- ============================================================================
 
 -- 0.1 Autenticar en cada petición mediante hash SHA-256 de la API-Key
+DROP FUNCTION IF EXISTS fn_authenticate_by_key_hash(CHAR(64));
 CREATE OR REPLACE FUNCTION fn_authenticate_by_key_hash(p_api_key_hash CHAR(64))
 RETURNS TABLE (
     user_id INT,
     user_uuid UUID,
     username VARCHAR(50),
     display_name VARCHAR(100),
-    role VARCHAR(20)
+    role VARCHAR(20),
+    can_manage_users BOOLEAN
 ) AS $$
 BEGIN
     RETURN QUERY
@@ -53,7 +55,8 @@ BEGIN
         u.user_uuid,
         u.username,
         u.display_name,
-        COALESCE(uh.role, 'AGENT')::VARCHAR(20)
+        COALESCE(uh.role, 'AGENT')::VARCHAR(20),
+        (UPPER(COALESCE(uh.role, 'AGENT')) = 'ADMIN' OR COALESCE(uh.can_manage_users, FALSE))
     FROM user_credentials uc
     JOIN users u ON u.id = uc.user_id
     LEFT JOIN user_hierarchy uh ON uh.user_id = u.id

@@ -4,7 +4,7 @@ from fastapi.responses import JSONResponse
 from app.config import settings
 from app.database import close_db_pool, init_db_pool
 from app.repositories import RepositoryError
-from app.routers import catalogs, tickets
+from app.routers import catalogs, tickets, users
 from app.schemas import AuthenticatedUser
 from app.security import get_current_user
 
@@ -44,6 +44,7 @@ async def repository_error_handler(_request: Request, exc: RepositoryError):
 
 app.include_router(catalogs.router)
 app.include_router(tickets.router)
+app.include_router(users.router)
 
 
 @app.get("/health", tags=["Sistema"])
@@ -58,4 +59,5 @@ def get_authenticated_profile(current_user: AuthenticatedUser = Depends(get_curr
         "username": current_user.username,
         "display_name": current_user.display_name,
         "role": current_user.role,
+        "can_manage_users": current_user.can_manage_users,
     }

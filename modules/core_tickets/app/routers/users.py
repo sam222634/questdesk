@@ -1,0 +1,107 @@
+from uuid import UUID
+from fastapi import APIRouter, Depends
+from app.repositories import PostgresUserRepository, get_user_repository
+from app.schemas import (
+    ApiKeyCreate,
+    AuthenticatedUser,
+    DeletionRequestCreate,
+    DeletionRequestDecision,
+    UserCreate,
+    UserUpdate,
+)
+from app.security import get_current_user
+
+router = APIRouter(prefix="/api/v1/users", tags=["Usuarios"])
+
+
+@router.get("")
+def list_users(
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    repo: PostgresUserRepository = Depends(get_user_repository),
+):
+    return repo.list_users(requester=current_user)
+
+
+@router.post("", status_code=201)
+def create_user(
+    payload: UserCreate,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    repo: PostgresUserRepository = Depends(get_user_repository),
+):
+    return repo.create_user(payload, requester=current_user)
+
+
+@router.get("/deletion-requests")
+def list_deletion_requests(
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    repo: PostgresUserRepository = Depends(get_user_repository),
+):
+    return repo.list_deletion_requests(requester=current_user)
+
+
+@router.patch("/deletion-requests/{request_uuid}")
+def decide_deletion_request(
+    request_uuid: UUID,
+    payload: DeletionRequestDecision,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    repo: PostgresUserRepository = Depends(get_user_repository),
+):
+    return repo.decide_deletion_request(request_uuid, payload, requester=current_user)
+
+
+@router.patch("/{user_uuid}")
+def update_user(
+    user_uuid: UUID,
+    payload: UserUpdate,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    repo: PostgresUserRepository = Depends(get_user_repository),
+):
+    return repo.update_user(user_uuid, payload, requester=current_user)
+
+
+@router.delete("/{user_uuid}")
+def deactivate_user(
+    user_uuid: UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    repo: PostgresUserRepository = Depends(get_user_repository),
+):
+    return repo.deactivate_user(user_uuid, requester=current_user)
+
+
+@router.get("/{user_uuid}/keys")
+def list_user_keys(
+    user_uuid: UUID,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    repo: PostgresUserRepository = Depends(get_user_repository),
+):
+    return repo.list_user_keys(user_uuid, requester=current_user)
+
+
+@router.post("/{user_uuid}/keys", status_code=201)
+def create_user_key(
+    user_uuid: UUID,
+    payload: ApiKeyCreate,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    repo: PostgresUserRepository = Depends(get_user_repository),
+):
+    return repo.create_user_key(user_uuid, payload, requester=current_user)
+
+
+@router.delete("/{user_uuid}/keys/{key_id}")
+def revoke_user_key(
+    user_uuid: UUID,
+    key_id: int,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    repo: PostgresUserRepository = Depends(get_user_repository),
+):
+    return repo.revoke_user_key(user_uuid, key_id, requester=current_user)
+
+
+@router.post("/{user_uuid}/deletion-requests", status_code=201)
+def create_deletion_request(
+    user_uuid: UUID,
+    payload: DeletionRequestCreate,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    repo: PostgresUserRepository = Depends(get_user_repository),
+):
+    return repo.create_deletion_request(user_uuid, payload, requester=current_user)

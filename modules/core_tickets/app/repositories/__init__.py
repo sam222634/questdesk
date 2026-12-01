@@ -8,11 +8,14 @@ from app.repositories.base import (
     ValidationError,
 )
 from app.repositories.postgres_repo import PostgresTicketRepository, get_ticket_repository
+from app.repositories.users_repo import PostgresUserRepository, get_user_repository
 
 __all__ = [
     "AbstractTicketRepository",
     "PostgresTicketRepository",
+    "PostgresUserRepository",
     "get_ticket_repository",
+    "get_user_repository",
     "RepositoryError",
     "ValidationError",
     "UnauthorizedError",

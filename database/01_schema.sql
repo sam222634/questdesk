@@ -28,7 +28,23 @@ CREATE TABLE IF NOT EXISTS user_hierarchy (
     user_id INT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     role VARCHAR(20) NOT NULL DEFAULT 'AGENT'
         CHECK (role IN ('ADMIN', 'SUPERVISOR', 'AGENT')),
-    manager_id INT REFERENCES users(id) ON DELETE SET NULL
+    manager_id INT REFERENCES users(id) ON DELETE SET NULL,
+    can_manage_users BOOLEAN NOT NULL DEFAULT FALSE
+);
+
+-- 3.1 Solicitudes de baja de usuarios (requieren aprobación del ADMIN)
+CREATE TABLE IF NOT EXISTS user_deletion_requests (
+    id BIGSERIAL PRIMARY KEY,
+    request_uuid UUID UNIQUE NOT NULL DEFAULT gen_random_uuid(),
+    target_user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    requested_by_user_id INT NOT NULL REFERENCES users(id),
+    reason TEXT NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING'
+        CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED')),
+    reviewed_by_user_id INT REFERENCES users(id),
+    review_notes TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    reviewed_at TIMESTAMP WITH TIME ZONE
 );
 
 -- 4. Catálogo de Colas / Áreas
@@ -128,6 +144,7 @@ CREATE INDEX IF NOT EXISTS idx_tickets_assigned_user ON tickets(assigned_user_id
 CREATE INDEX IF NOT EXISTS idx_tickets_code ON tickets(ticket_code);
 CREATE INDEX IF NOT EXISTS idx_work_logs_ticket ON ticket_work_logs(ticket_id);
 CREATE INDEX IF NOT EXISTS idx_user_hierarchy_manager ON user_hierarchy(manager_id);
+CREATE INDEX IF NOT EXISTS idx_user_del_req_status ON user_deletion_requests(status);
 
 -- ============================================================================
 -- Triggers: Actualización de timestamps y Bus de Eventos nativo (pg_notify)
@@ -194,8 +211,8 @@ ON CONFLICT (username) DO NOTHING;
 
 SELECT setval(pg_get_serial_sequence('users', 'id'), COALESCE((SELECT MAX(id) FROM users), 1));
 
-INSERT INTO user_hierarchy (user_id, role, manager_id) VALUES
-    (1, 'ADMIN', NULL)
+INSERT INTO user_hierarchy (user_id, role, manager_id, can_manage_users) VALUES
+    (1, 'ADMIN', NULL, TRUE)
 ON CONFLICT (user_id) DO NOTHING;
 
 -- Hash SHA-256 de la llave local por defecto: 'questdesk-local-dev-key'
