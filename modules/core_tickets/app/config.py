@@ -9,6 +9,13 @@ class Settings(BaseSettings):
     app_title: str = "QuestDesk - Core Ticketing Service"
     app_version: str = "0.2.0"
     questdesk_mode: str = "enterprise"
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "no-reply@questdesk.local"
+    smtp_use_tls: bool = True
+    reset_token_ttl_minutes: int = 30
 
 
 settings = Settings()

@@ -4,7 +4,7 @@ from fastapi.responses import JSONResponse
 from app.config import settings
 from app.database import close_db_pool, init_db_pool
 from app.repositories import RepositoryError
-from app.routers import catalogs, tickets, users
+from app.routers import auth, catalogs, tickets, users
 from app.schemas import AuthenticatedUser
 from app.security import get_current_user
 
@@ -42,6 +42,7 @@ async def repository_error_handler(_request: Request, exc: RepositoryError):
     )
 
 
+app.include_router(auth.router)
 app.include_router(catalogs.router)
 app.include_router(tickets.router)
 app.include_router(users.router)

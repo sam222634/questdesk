@@ -1,6 +1,8 @@
 let adminUsersCache = [];
 let selectedKeysUserUuid = null;
 let selectedKeysUsername = '';
+let selectedNfcUserUuid = null;
+let selectedNfcUsername = '';
 
 function isAdminUser() {
   return Boolean(currentUser && currentUser.role === 'ADMIN');
@@ -80,6 +82,13 @@ function renderUsersAdminTable() {
     if (canModifyTarget) {
       actionBtns += `<button type="button" class="secondary" data-user-edit="${uuid}">Editar</button> `;
       actionBtns += `<button type="button" class="secondary" data-user-keys="${uuid}" data-user-name="${uname}">Llaves</button> `;
+      actionBtns += `<button type="button" class="secondary" data-user-nfc="${uuid}" data-user-name="${uname}">NFC</button> `;
+      if (u.is_active) {
+        actionBtns += `<button type="button" class="secondary" data-user-reset="${uuid}" data-user-name="${uname}">Reset</button> `;
+      }
+    }
+    if (isAdmin && u.is_locked) {
+      actionBtns += `<button type="button" class="btn-primary" data-user-unlock="${uuid}" data-user-name="${uname}">Desbloquear</button> `;
     }
     if (u.is_active && !isSelf) {
       if (isAdmin) {
@@ -90,7 +99,7 @@ function renderUsersAdminTable() {
     }
 
     const permTag = u.can_manage_users && u.role !== 'ADMIN' ? ' · Gestor' : '';
-    const statusLabel = u.is_active ? 'Activo' : 'Inactivo';
+    const statusLabel = `${u.is_active ? 'Activo' : 'Inactivo'}${u.is_locked ? ' (Bloqueado)' : ''}`;
     return `
       <tr>
         <td><code>${uname}</code></td>
@@ -300,6 +309,51 @@ async function handleUsersTableClick(e) {
     return;
   }
 
+  const nfcBtn = e.target.closest('button[data-user-nfc]');
+  if (nfcBtn) {
+    await openUserNfcCards(nfcBtn.dataset.userNfc, nfcBtn.dataset.userName);
+    return;
+  }
+
+  const resetBtn = e.target.closest('button[data-user-reset]');
+  if (resetBtn) {
+    const res = await fetch(`/?api=/users/${encodeURIComponent(resetBtn.dataset.userReset)}/password-reset-token`, {
+      method: 'POST',
+      headers: { 'X-Requested-With': 'fetch' }
+    });
+    if (res.status === 401) {
+      await handleExpiredSession();
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showUsersModalError(data.detail || 'No se pudo generar el token temporal.');
+      return;
+    }
+    showGeneratedApiKey(`Reset ${data.username}`, data.reset_token);
+    return;
+  }
+
+  const unlockBtn = e.target.closest('button[data-user-unlock]');
+  if (unlockBtn) {
+    const res = await fetch(`/?api=/users/${encodeURIComponent(unlockBtn.dataset.userUnlock)}/unlock`, {
+      method: 'POST',
+      headers: { 'X-Requested-With': 'fetch' }
+    });
+    if (res.status === 401) {
+      await handleExpiredSession();
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showUsersModalError(data.detail || 'No se pudo desbloquear el usuario.');
+      return;
+    }
+    showNotice(`Acceso desbloqueado para ${unlockBtn.dataset.userName}.`);
+    await loadUsersAdminData();
+    return;
+  }
+
   const deactBtn = e.target.closest('button[data-user-deactivate]');
   if (deactBtn) {
     if (!confirm(`¿Desactivar al usuario ${deactBtn.dataset.userName} y revocar todas sus llaves?`)) return;
@@ -352,8 +406,93 @@ document.getElementById('btnOpenUsersAdmin')?.addEventListener('click', async ()
   showGeneratedApiKey('', '');
   resetUserForm();
   document.getElementById('userKeysPanel').style.display = 'none';
+  document.getElementById('userNfcPanel').style.display = 'none';
   activateUsersTab('tabUsersList');
   document.getElementById('modalUsersAdmin').style.display = 'flex';
+  await loadUsersAdminData();
+});
+
+async function openUserNfcCards(userUuid, username) {
+  selectedNfcUserUuid = userUuid;
+  selectedNfcUsername = username;
+  document.getElementById('userNfcTitle').textContent = `Tarjetas NFC de ${username}`;
+  document.getElementById('userNfcPanel').style.display = 'block';
+  showUsersModalError(null);
+
+  const res = await fetch(`/?api=/users/${encodeURIComponent(userUuid)}/nfc-cards`);
+  if (res.status === 401) {
+    await handleExpiredSession();
+    return;
+  }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    showUsersModalError(err.detail || 'No se pudieron consultar las tarjetas NFC.');
+    return;
+  }
+  const cards = await res.json();
+  const listEl = document.getElementById('userNfcList');
+  listEl.innerHTML = cards.length
+    ? cards.map(c => `
+        <div class="log-item" style="display:flex;justify-content:space-between;align-items:center;">
+          <div>
+            <strong>${escapeHtml(c.card_label)}</strong>
+            <span class="badge">${c.is_revoked ? 'Revocada' : (c.is_locked ? 'Bloqueada' : 'Activa')}</span>
+            <span class="subtitle">· ${escapeHtml(c.created_at)}</span>
+          </div>
+          ${c.is_revoked ? '' : `<button type="button" class="secondary" data-revoke-nfc="${Number(c.id)}">Revocar</button>`}
+        </div>`).join('')
+    : '<div class="subtitle">Sin tarjetas NFC registradas.</div>';
+}
+
+document.getElementById('btnCloseNfcPanel')?.addEventListener('click', () => {
+  document.getElementById('userNfcPanel').style.display = 'none';
+  selectedNfcUserUuid = null;
+});
+
+document.getElementById('formCreateNfcCard')?.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!selectedNfcUserUuid) return;
+  showUsersModalError(null);
+  const res = await fetch(`/?api=/users/${encodeURIComponent(selectedNfcUserUuid)}/nfc-cards`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+    body: JSON.stringify({
+      card_label: document.getElementById('newNfcCardLabel').value.trim(),
+      pin: document.getElementById('newNfcCardPin').value.trim()
+    })
+  });
+  if (res.status === 401) {
+    await handleExpiredSession();
+    return;
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    showUsersModalError(data.detail || 'No se pudo emitir la tarjeta NFC.');
+    return;
+  }
+  document.getElementById('newNfcCardPin').value = '';
+  showGeneratedApiKey(`NFC ${selectedNfcUsername} / ${data.card_label}`, data.nfc_token);
+  await openUserNfcCards(selectedNfcUserUuid, selectedNfcUsername);
+});
+
+document.getElementById('userNfcList')?.addEventListener('click', async (e) => {
+  const btn = e.target.closest('button[data-revoke-nfc]');
+  if (!btn || !selectedNfcUserUuid) return;
+  const res = await fetch(`/?api=/users/${encodeURIComponent(selectedNfcUserUuid)}/nfc-cards/${encodeURIComponent(btn.dataset.revokeNfc)}`, {
+    method: 'DELETE',
+    headers: { 'X-Requested-With': 'fetch' }
+  });
+  if (res.status === 401) {
+    await handleExpiredSession();
+    return;
+  }
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    showUsersModalError(err.detail || 'No se pudo revocar la tarjeta NFC.');
+    return;
+  }
+  showNotice('Tarjeta NFC revocada.');
+  await openUserNfcCards(selectedNfcUserUuid, selectedNfcUsername);
   await loadUsersAdminData();
 });
 

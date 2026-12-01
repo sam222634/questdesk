@@ -1,8 +1,10 @@
-import hashlib
+from datetime import datetime, timedelta, timezone
 import secrets
 from typing import Any, Dict, List
 from uuid import UUID
 import psycopg
+from app.auth_crypto import hash_secret, sha256_hex
+from app.config import settings
 from app.database import get_db_connection
 from app.repositories.base import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from app.repositories.pg_errors import translate_pg_error
@@ -11,13 +13,14 @@ from app.schemas import (
     AuthenticatedUser,
     DeletionRequestCreate,
     DeletionRequestDecision,
+    NfcCardCreate,
     UserCreate,
     UserUpdate,
 )
 
 
 def _sha256_hex(raw_value: str) -> str:
-    return hashlib.sha256(raw_value.encode("utf-8")).hexdigest()
+    return sha256_hex(raw_value)
 
 
 def _assert_can_manage(requester: AuthenticatedUser) -> None:
@@ -77,11 +80,15 @@ def _fetch_public_user(cur: psycopg.Cursor, user_id: int) -> Dict[str, Any]:
             (UPPER(COALESCE(uh.role, 'AGENT')) = 'ADMIN' OR COALESCE(uh.can_manage_users, FALSE)) AS can_manage_users,
             mgr.user_uuid AS manager_uuid,
             mgr.display_name AS manager_display_name,
-            (SELECT COUNT(*)::INT FROM user_credentials uc WHERE uc.user_id = u.id AND uc.is_revoked = FALSE) AS active_keys_count,
+            (SELECT COUNT(*)::INT FROM user_credentials uc WHERE uc.user_id = u.id AND uc.is_revoked = FALSE AND uc.device_label <> 'web_session') AS active_keys_count,
+            (COALESCE(up.is_locked, FALSE) OR EXISTS (
+                SELECT 1 FROM user_nfc_tokens unt WHERE unt.user_id = u.id AND unt.is_revoked = FALSE AND unt.is_locked = TRUE
+            )) AS is_locked,
             u.created_at
         FROM users u
         LEFT JOIN user_hierarchy uh ON uh.user_id = u.id
         LEFT JOIN users mgr ON mgr.id = uh.manager_id
+        LEFT JOIN user_passwords up ON up.user_id = u.id
         WHERE u.id = %s
         """,
         (user_id,),
@@ -105,11 +112,15 @@ class PostgresUserRepository:
                     (UPPER(COALESCE(uh.role, 'AGENT')) = 'ADMIN' OR COALESCE(uh.can_manage_users, FALSE)) AS can_manage_users,
                     mgr.user_uuid AS manager_uuid,
                     mgr.display_name AS manager_display_name,
-                    (SELECT COUNT(*)::INT FROM user_credentials uc WHERE uc.user_id = u.id AND uc.is_revoked = FALSE) AS active_keys_count,
+                    (SELECT COUNT(*)::INT FROM user_credentials uc WHERE uc.user_id = u.id AND uc.is_revoked = FALSE AND uc.device_label <> 'web_session') AS active_keys_count,
+                    (COALESCE(up.is_locked, FALSE) OR EXISTS (
+                        SELECT 1 FROM user_nfc_tokens unt WHERE unt.user_id = u.id AND unt.is_revoked = FALSE AND unt.is_locked = TRUE
+                    )) AS is_locked,
                     u.created_at
                 FROM users u
                 LEFT JOIN user_hierarchy uh ON uh.user_id = u.id
                 LEFT JOIN users mgr ON mgr.id = uh.manager_id
+                LEFT JOIN user_passwords up ON up.user_id = u.id
                 ORDER BY u.is_active DESC, u.display_name ASC
                 """
             )
@@ -328,7 +339,7 @@ class PostgresUserRepository:
                 """
                 SELECT id, device_label, is_revoked, created_at
                 FROM user_credentials
-                WHERE user_id = %s
+                WHERE user_id = %s AND device_label <> 'web_session'
                 ORDER BY is_revoked ASC, created_at DESC
                 """,
                 (target["id"],),
@@ -561,6 +572,141 @@ class PostgresUserRepository:
                         return {**updated, "reviewed_by_username": requester.username}
         except psycopg.Error as exc:
             raise translate_pg_error(exc, step=current_step) from exc
+
+    def unlock_user(self, user_uuid: UUID, requester: AuthenticatedUser) -> Dict[str, Any]:
+        _assert_admin(requester)
+        with get_db_connection() as conn:
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    target = _get_target_user(cur, user_uuid)
+                    cur.execute(
+                        "UPDATE user_passwords SET failed_attempts = 0, locked_until = NULL, is_locked = FALSE WHERE user_id = %s",
+                        (target["id"],),
+                    )
+                    cur.execute(
+                        "UPDATE user_nfc_tokens SET failed_attempts = 0, locked_until = NULL, is_locked = FALSE WHERE user_id = %s",
+                        (target["id"],),
+                    )
+                    return _fetch_public_user(cur, target["id"])
+
+    def create_password_reset_token(self, user_uuid: UUID, requester: AuthenticatedUser) -> Dict[str, Any]:
+        _assert_can_manage(requester)
+        with get_db_connection() as conn:
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    target = _get_target_user(cur, user_uuid)
+                    if requester.role.upper() != "ADMIN" and target["role"].upper() == "ADMIN":
+                        raise ForbiddenError(
+                            "No tienes permisos para generar tokens de recuperación para un administrador.",
+                            step="check_privilege_escalation",
+                        )
+                    if not target["is_active"]:
+                        raise ValidationError("El usuario está inactivo.", step="check_user_active")
+
+                    raw_token = f"qdrst_{secrets.token_urlsafe(32)}"
+                    expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.reset_token_ttl_minutes)
+                    cur.execute(
+                        """
+                        INSERT INTO password_reset_tokens (user_id, token_hash, expires_at, created_by_user_id)
+                        VALUES (%s, %s, %s, %s)
+                        """,
+                        (target["id"], sha256_hex(raw_token), expires_at, requester.user_id),
+                    )
+                    return {
+                        "username": target["username"],
+                        "reset_token": raw_token,
+                        "expires_at": expires_at,
+                    }
+
+    def list_user_nfc_cards(self, user_uuid: UUID, requester: AuthenticatedUser) -> List[Dict[str, Any]]:
+        _assert_can_manage(requester)
+        with get_db_connection() as conn, conn.cursor() as cur:
+            target = _get_target_user(cur, user_uuid)
+            if requester.role.upper() != "ADMIN" and target["role"].upper() == "ADMIN":
+                raise ForbiddenError(
+                    "No tienes permisos para consultar tarjetas NFC de un administrador.",
+                    step="check_privilege_escalation",
+                )
+            cur.execute(
+                """
+                SELECT id, card_label, is_locked, is_revoked, created_at
+                FROM user_nfc_tokens
+                WHERE user_id = %s
+                ORDER BY is_revoked ASC, created_at DESC
+                """,
+                (target["id"],),
+            )
+            return cur.fetchall()
+
+    def create_user_nfc_card(
+        self,
+        user_uuid: UUID,
+        payload: NfcCardCreate,
+        requester: AuthenticatedUser,
+    ) -> Dict[str, Any]:
+        _assert_can_manage(requester)
+        current_step = "init_transaction"
+        try:
+            with get_db_connection() as conn:
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        current_step = "lookup_user"
+                        target = _get_target_user(cur, user_uuid)
+                        if requester.role.upper() != "ADMIN" and target["role"].upper() == "ADMIN":
+                            raise ForbiddenError(
+                                "No tienes permisos para emitir tarjetas NFC a un administrador.",
+                                step="check_privilege_escalation",
+                            )
+                        if not target["is_active"]:
+                            raise ValidationError(
+                                "No se pueden emitir tarjetas para un usuario inactivo.",
+                                step="check_user_active",
+                            )
+
+                        current_step = "insert_nfc_card"
+                        raw_token = f"qdnfc_{secrets.token_urlsafe(32)}"
+                        cur.execute(
+                            """
+                            INSERT INTO user_nfc_tokens (user_id, card_label, token_hash, pin_hash)
+                            VALUES (%s, %s, %s, %s)
+                            RETURNING id, card_label, is_locked, is_revoked, created_at
+                            """,
+                            (target["id"], payload.card_label.strip(), sha256_hex(raw_token), hash_secret(payload.pin)),
+                        )
+                        row = cur.fetchone()
+                        return {**row, "nfc_token": raw_token}
+        except psycopg.Error as exc:
+            raise translate_pg_error(exc, step=current_step) from exc
+
+    def revoke_user_nfc_card(
+        self,
+        user_uuid: UUID,
+        card_id: int,
+        requester: AuthenticatedUser,
+    ) -> Dict[str, Any]:
+        _assert_can_manage(requester)
+        with get_db_connection() as conn:
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    target = _get_target_user(cur, user_uuid)
+                    if requester.role.upper() != "ADMIN" and target["role"].upper() == "ADMIN":
+                        raise ForbiddenError(
+                            "No tienes permisos para revocar tarjetas NFC de un administrador.",
+                            step="check_privilege_escalation",
+                        )
+                    cur.execute(
+                        """
+                        UPDATE user_nfc_tokens
+                        SET is_revoked = TRUE
+                        WHERE id = %s AND user_id = %s
+                        RETURNING id, card_label, is_locked, is_revoked, created_at
+                        """,
+                        (card_id, target["id"]),
+                    )
+                    row = cur.fetchone()
+                    if not row:
+                        raise NotFoundError("La tarjeta NFC indicada no existe para este usuario.", step="lookup_nfc_card")
+                    return row
 
 
 def get_user_repository() -> PostgresUserRepository:

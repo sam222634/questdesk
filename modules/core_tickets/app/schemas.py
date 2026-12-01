@@ -1,7 +1,24 @@
 from datetime import datetime
 from typing import Literal, Any, Dict, Optional
 from uuid import UUID
-from pydantic import BaseModel, Field
+import re
+from pydantic import BaseModel, Field, field_validator
+
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_HTML_TAG_RE = re.compile(r"<\s*/?\s*[a-zA-Z!?]")
+_DANGEROUS_URI_RE = re.compile(r"(?i)\b(?:javascript|vbscript|data)\s*:")
+
+
+def _validate_safe_text(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    if _CONTROL_CHARS_RE.search(value):
+        raise ValueError("El texto contiene caracteres de control no permitidos.")
+    if _HTML_TAG_RE.search(value):
+        raise ValueError("No se permiten etiquetas HTML ni scripts en este campo.")
+    if _DANGEROUS_URI_RE.search(value):
+        raise ValueError("No se permiten esquemas javascript:, vbscript: o data:.")
+    return value
 
 
 class AuthenticatedUser(BaseModel):
@@ -28,6 +45,11 @@ class TicketCreate(BaseModel):
     message_id: Optional[str] = None
     raw_headers: Optional[Dict[str, Any]] = None
 
+    @field_validator("title", "description")
+    @classmethod
+    def check_safe_ticket_text(cls, v: str) -> str:
+        return _validate_safe_text(v)
+
 
 class EmailWebhookPayload(BaseModel):
     subject: str = Field(..., min_length=1, max_length=255)
@@ -45,16 +67,31 @@ class TicketStatusUpdate(BaseModel):
     status_name: str = Field(..., description="NEW, ASSIGNED, IN_PROGRESS, BLOCKED, RESOLVED, CLOSED")
     notes: Optional[str] = None
 
+    @field_validator("notes")
+    @classmethod
+    def check_safe_notes(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_safe_text(v)
+
 
 class TicketAssignUpdate(BaseModel):
     target_user_uuid: UUID = Field(..., description="UUID opaco del compañero o subordinado al que se delega")
     notes: Optional[str] = None
+
+    @field_validator("notes")
+    @classmethod
+    def check_safe_notes(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_safe_text(v)
 
 
 class WorkLogCreate(BaseModel):
     started_at: Optional[datetime] = None
     ended_at: Optional[datetime] = None
     notes: Optional[str] = None
+
+    @field_validator("notes")
+    @classmethod
+    def check_safe_notes(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_safe_text(v)
 
 
 class BitacoraSectionUpdate(BaseModel):
@@ -72,6 +109,11 @@ class UserCreate(BaseModel):
     device_label: str = Field(default="default", min_length=1, max_length=50)
     generate_initial_key: bool = True
 
+    @field_validator("display_name", "device_label")
+    @classmethod
+    def check_safe_user_fields(cls, v: str) -> str:
+        return _validate_safe_text(v)
+
 
 class UserUpdate(BaseModel):
     display_name: Optional[str] = Field(default=None, min_length=2, max_length=100)
@@ -82,15 +124,74 @@ class UserUpdate(BaseModel):
     can_manage_users: Optional[bool] = None
     is_active: Optional[bool] = None
 
+    @field_validator("display_name")
+    @classmethod
+    def check_safe_display_name(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_safe_text(v)
+
 
 class ApiKeyCreate(BaseModel):
     device_label: str = Field(default="default", min_length=1, max_length=50)
+
+    @field_validator("device_label")
+    @classmethod
+    def check_safe_device_label(cls, v: str) -> str:
+        return _validate_safe_text(v)
 
 
 class DeletionRequestCreate(BaseModel):
     reason: str = Field(..., min_length=5, max_length=500)
 
+    @field_validator("reason")
+    @classmethod
+    def check_safe_reason(cls, v: str) -> str:
+        return _validate_safe_text(v)
+
 
 class DeletionRequestDecision(BaseModel):
     decision: Literal["APPROVED", "REJECTED"]
     review_notes: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("review_notes")
+    @classmethod
+    def check_safe_review_notes(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_safe_text(v)
+
+
+class PasswordLoginRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9._-]+$")
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class NfcLoginRequest(BaseModel):
+    nfc_token: str = Field(..., min_length=8, max_length=256)
+    pin: str = Field(..., pattern=r"^[0-9]{4,8}$")
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: Optional[str] = Field(default=None, max_length=128)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class PasswordResetRequest(BaseModel):
+    identifier: str = Field(..., min_length=3, max_length=255)
+
+    @field_validator("identifier")
+    @classmethod
+    def check_safe_identifier(cls, v: str) -> str:
+        return _validate_safe_text(v)
+
+
+class PasswordResetConfirm(BaseModel):
+    token: str = Field(..., min_length=16, max_length=256)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class NfcCardCreate(BaseModel):
+    card_label: str = Field(default="tarjeta_principal", min_length=1, max_length=50)
+    pin: str = Field(..., pattern=r"^[0-9]{4,8}$")
+
+    @field_validator("card_label")
+    @classmethod
+    def check_safe_card_label(cls, v: str) -> str:
+        return _validate_safe_text(v)

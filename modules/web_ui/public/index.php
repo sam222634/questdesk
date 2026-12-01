@@ -19,6 +19,9 @@ $idleTimeoutSeconds = max(60, (int) (getenv('SESSION_IDLE_TIMEOUT') ?: 900));
 
 function destroySessionAndCookie(): void
 {
+    if (!empty($_SESSION['api_key']) && isset($GLOBALS['apiBase'])) {
+        callCoreApi($GLOBALS['apiBase'], 'POST', '/auth/logout', (string) $_SESSION['api_key']);
+    }
     $_SESSION = [];
     if (ini_get('session.use_cookies')) {
         $params = session_get_cookie_params();
@@ -49,13 +52,15 @@ function requireFetchHeader(): bool
     return ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'fetch';
 }
 
-function callCoreApi(string $apiBase, string $method, string $endpoint, string $apiKey, ?string $rawBody = null): array
+function callCoreApi(string $apiBase, string $method, string $endpoint, ?string $apiKey = null, ?string $rawBody = null): array
 {
     $headers = [
         'Content-Type: application/json',
         'Accept: application/json',
-        'X-API-Key: ' . $apiKey,
     ];
+    if ($apiKey !== null && $apiKey !== '') {
+        $headers[] = 'X-API-Key: ' . $apiKey;
+    }
     $opts = [
         'http' => [
             'method' => $method,
@@ -164,6 +169,51 @@ if (isset($_GET['auth'])) {
         exit;
     }
 
+    if (in_array($action, ['login-password', 'login-nfc'], true) && $method === 'POST') {
+        if (!requireFetchHeader()) {
+            http_response_code(403);
+            echo json_encode(['ok' => false, 'failed_step' => 'csrf_check', 'detail' => 'Cabecera de solicitud requerida.']);
+            exit;
+        }
+        $rawBody = (string) file_get_contents('php://input');
+        $targetEndpoint = $action === 'login-password' ? '/auth/login-password' : '/auth/login-nfc';
+        $res = callCoreApi($apiBase, 'POST', $targetEndpoint, null, $rawBody);
+        http_response_code($res['status']);
+        if ($res['status'] === 200) {
+            $bodyData = json_decode($res['body'], true);
+            $sessKey = (string) ($bodyData['session_api_key'] ?? '');
+            $userData = $bodyData['user'] ?? null;
+            if ($sessKey !== '' && is_array($userData)) {
+                session_regenerate_id(true);
+                $_SESSION['api_key'] = $sessKey;
+                $_SESSION['user'] = $userData;
+                $_SESSION['last_activity'] = time();
+                echo json_encode([
+                    'ok' => true,
+                    'user' => $userData,
+                    'idle_timeout_seconds' => $idleTimeoutSeconds,
+                ]);
+                exit;
+            }
+        }
+        echo $res['body'];
+        exit;
+    }
+
+    if (in_array($action, ['reset-request', 'reset-confirm'], true) && $method === 'POST') {
+        if (!requireFetchHeader()) {
+            http_response_code(403);
+            echo json_encode(['ok' => false, 'failed_step' => 'csrf_check', 'detail' => 'Cabecera de solicitud requerida.']);
+            exit;
+        }
+        $rawBody = (string) file_get_contents('php://input');
+        $targetEndpoint = $action === 'reset-request' ? '/auth/password-reset/request' : '/auth/password-reset/confirm';
+        $res = callCoreApi($apiBase, 'POST', $targetEndpoint, null, $rawBody);
+        http_response_code($res['status']);
+        echo $res['body'];
+        exit;
+    }
+
     http_response_code(400);
     echo json_encode(['ok' => false, 'detail' => 'Acción de autenticación no válida.']);
     exit;
@@ -173,7 +223,7 @@ if (isset($_GET['api'])) {
     header('Content-Type: application/json; charset=utf-8');
     $endpoint = (string) $_GET['api'];
 
-    if (!preg_match('#^/(auth/me|catalogs|tickets(?:/[A-Za-z0-9_-]+(?:/(?:status|assign|work-logs|bitacora(?:/sections/(?:investigacion|causa_raiz|solucion))?))?)?|users(?:/deletion-requests(?:/[0-9a-fA-F-]+)?|/[0-9a-fA-F-]+(?:/(?:keys(?:/[0-9]+)?|deletion-requests))?)?)$#', $endpoint)) {
+    if (!preg_match('#^/(auth/(?:me|change-password)|catalogs|tickets(?:/[A-Za-z0-9_-]+(?:/(?:status|assign|work-logs|bitacora(?:/sections/(?:investigacion|causa_raiz|solucion))?))?)?|users(?:/deletion-requests(?:/[0-9a-fA-F-]+)?|/[0-9a-fA-F-]+(?:/(?:keys(?:/[0-9]+)?|deletion-requests|unlock|password-reset-token|nfc-cards(?:/[0-9]+)?))?)?)$#', $endpoint)) {
         http_response_code(400);
         echo json_encode(['ok' => false, 'failed_step' => 'web_proxy', 'detail' => 'Ruta de API no permitida.']);
         exit;
@@ -247,11 +297,57 @@ if (isset($_GET['api'])) {
       <h2>QuestDesk</h2>
       <p class="subtitle">Control de Tickets, Delegación y Bitácoras Técnicas</p>
       <div id="loginError" class="alert" role="alert"></div>
-      <form id="loginForm">
-        <label for="loginApiKey">Clave de Acceso Personal (API Key)</label>
-        <input type="password" id="loginApiKey" required autocomplete="current-password" placeholder="Ingresa tu credencial de usuario..." />
-        <button type="submit">Iniciar Sesión</button>
-      </form>
+      <div id="loginNotice" class="notice" role="status"></div>
+
+      <div class="tabs-bar" style="margin-bottom:0.85rem;">
+        <button type="button" class="login-tab-btn users-tab-btn active" data-login-tab="tabLoginPassword">Usuario</button>
+        <button type="button" class="login-tab-btn users-tab-btn" data-login-tab="tabLoginNfc">NFC + PIN</button>
+        <button type="button" class="login-tab-btn users-tab-btn" data-login-tab="tabLoginApiKey">API Key</button>
+      </div>
+
+      <div id="tabLoginPassword" class="login-tab-pane">
+        <form id="loginPasswordForm">
+          <label for="loginUsername">Usuario</label>
+          <input type="text" id="loginUsername" required autocomplete="username" placeholder="nombre_usuario" />
+          <label for="loginPassword">Contraseña</label>
+          <input type="password" id="loginPassword" required autocomplete="current-password" placeholder="Contraseña..." />
+          <button type="submit">Iniciar Sesión</button>
+        </form>
+        <button type="button" id="btnToggleResetPanel" class="secondary" style="margin-top:0.65rem;width:100%;">Recuperar contraseña</button>
+        <div id="resetPasswordPanel" class="subcard" style="display:none;margin-top:0.75rem;">
+          <form id="formResetRequest" style="margin-bottom:0.85rem;">
+            <label for="resetIdentifier">Usuario o correo</label>
+            <input type="text" id="resetIdentifier" required placeholder="usuario o correo@empresa.local" />
+            <button type="submit" class="secondary" style="width:100%;margin-top:0.5rem;">Solicitar token por correo</button>
+          </form>
+          <form id="formResetConfirm">
+            <label for="resetToken">Token temporal</label>
+            <input type="text" id="resetToken" required placeholder="qdrst_..." />
+            <label for="resetNewPassword">Nueva contraseña (mín. 8 caracteres)</label>
+            <input type="password" id="resetNewPassword" required minlength="8" autocomplete="new-password" />
+            <button type="submit" class="btn-primary" style="width:100%;">Restablecer contraseña</button>
+          </form>
+        </div>
+      </div>
+
+      <div id="tabLoginNfc" class="login-tab-pane" style="display:none;">
+        <form id="loginNfcForm">
+          <label for="loginNfcToken">Token de tarjeta NFC (lector USB o Web NFC)</label>
+          <input type="password" id="loginNfcToken" required placeholder="Acerca tu tarjeta o pega el token..." />
+          <button type="button" id="btnScanWebNfc" class="secondary" style="display:none;margin-top:0.45rem;width:100%;">Leer tarjeta NFC del dispositivo</button>
+          <label for="loginNfcPin">PIN (4 a 8 dígitos)</label>
+          <input type="password" id="loginNfcPin" required pattern="[0-9]{4,8}" inputmode="numeric" maxlength="8" placeholder="PIN numérico..." />
+          <button type="submit">Acceder con NFC</button>
+        </form>
+      </div>
+
+      <div id="tabLoginApiKey" class="login-tab-pane" style="display:none;">
+        <form id="loginForm">
+          <label for="loginApiKey">Clave de Acceso Personal (API Key)</label>
+          <input type="password" id="loginApiKey" required autocomplete="current-password" placeholder="Ingresa tu credencial de usuario..." />
+          <button type="submit">Iniciar Sesión con API Key</button>
+        </form>
+      </div>
     </div>
   </div>
 
@@ -268,6 +364,7 @@ if (isset($_GET['api'])) {
         </div>
         <button type="button" id="btnOpenNewTicket" class="btn-primary">Nuevo Ticket</button>
         <button type="button" id="btnOpenUsersAdmin" class="secondary" style="display:none;">Usuarios y Llaves</button>
+        <button type="button" id="btnOpenChangePassword" class="secondary">Contraseña</button>
         <button type="button" id="btnLogout" class="secondary">Cerrar Sesión</button>
       </div>
     </header>
@@ -570,11 +667,47 @@ if (isset($_GET['api'])) {
           </form>
           <div id="userKeysList" class="logs-list"></div>
         </div>
+
+        <div id="userNfcPanel" class="subcard" style="display:none;margin-top:1rem;">
+          <div class="card-header-row">
+            <h4 id="userNfcTitle">Tarjetas NFC del usuario</h4>
+            <button type="button" id="btnCloseNfcPanel" class="secondary">Ocultar</button>
+          </div>
+          <form id="formCreateNfcCard" class="form-row-2" style="align-items:end;margin-bottom:0.75rem;">
+            <div>
+              <label for="newNfcCardLabel">Etiqueta de tarjeta</label>
+              <input type="text" id="newNfcCardLabel" required maxlength="50" value="tarjeta_principal" />
+            </div>
+            <div>
+              <label for="newNfcCardPin">PIN (4 a 8 dígitos)</label>
+              <input type="password" id="newNfcCardPin" required pattern="[0-9]{4,8}" inputmode="numeric" maxlength="8" placeholder="Ej. 4829" />
+            </div>
+            <button type="submit" class="btn-primary">Emitir Tarjeta NFC</button>
+          </form>
+          <div id="userNfcList" class="logs-list"></div>
+        </div>
       </div>
 
       <div id="tabDeletionRequests" class="users-tab-pane" style="display:none;">
         <div id="deletionRequestsList" class="logs-list"></div>
       </div>
+    </div>
+  </div>
+
+  <div id="modalChangePassword" class="modal-backdrop" style="display:none;">
+    <div class="modal-card">
+      <div class="card-header-row">
+        <h3>Definir / Cambiar Contraseña</h3>
+        <button type="button" id="btnCloseChangePassword" class="secondary">Cancelar</button>
+      </div>
+      <div id="changePasswordError" class="alert" role="alert"></div>
+      <form id="formChangePassword">
+        <label for="currentPasswordInput">Contraseña actual (deja vacío si es tu primera contraseña)</label>
+        <input type="password" id="currentPasswordInput" autocomplete="current-password" />
+        <label for="newPasswordInput">Nueva contraseña (mínimo 8 caracteres)</label>
+        <input type="password" id="newPasswordInput" required minlength="8" autocomplete="new-password" />
+        <button type="submit" class="btn-primary">Guardar Contraseña</button>
+      </form>
     </div>
   </div>
 
