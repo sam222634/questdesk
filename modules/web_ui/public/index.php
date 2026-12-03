@@ -200,15 +200,22 @@ if (isset($_GET['auth'])) {
         exit;
     }
 
-    if (in_array($action, ['reset-request', 'reset-confirm'], true) && $method === 'POST') {
+    $publicAuthRoutes = [
+        'reset-request' => '/auth/password-reset/request',
+        'reset-confirm' => '/auth/password-reset/confirm',
+        'recovery-request' => '/auth/recovery/request',
+        'recovery-validate' => '/auth/recovery/validate',
+        'recovery-confirm' => '/auth/recovery/confirm',
+        'recovery-admin-request' => '/auth/recovery/admin-request',
+    ];
+    if (isset($publicAuthRoutes[$action]) && $method === 'POST') {
         if (!requireFetchHeader()) {
             http_response_code(403);
             echo json_encode(['ok' => false, 'failed_step' => 'csrf_check', 'detail' => 'Cabecera de solicitud requerida.']);
             exit;
         }
         $rawBody = (string) file_get_contents('php://input');
-        $targetEndpoint = $action === 'reset-request' ? '/auth/password-reset/request' : '/auth/password-reset/confirm';
-        $res = callCoreApi($apiBase, 'POST', $targetEndpoint, null, $rawBody);
+        $res = callCoreApi($apiBase, 'POST', $publicAuthRoutes[$action], null, $rawBody);
         http_response_code($res['status']);
         echo $res['body'];
         exit;
@@ -223,7 +230,7 @@ if (isset($_GET['api'])) {
     header('Content-Type: application/json; charset=utf-8');
     $endpoint = (string) $_GET['api'];
 
-    if (!preg_match('#^/(auth/(?:me|change-password)|catalogs|tickets(?:/[A-Za-z0-9_-]+(?:/(?:status|assign|work-logs|bitacora(?:/sections/(?:investigacion|causa_raiz|solucion))?))?)?|users(?:/deletion-requests(?:/[0-9a-fA-F-]+)?|/[0-9a-fA-F-]+(?:/(?:keys(?:/[0-9]+)?|deletion-requests|unlock|password-reset-token|nfc-cards(?:/[0-9]+)?))?)?)$#', $endpoint)) {
+    if (!preg_match('#^/(auth/(?:me|change-password)|catalogs|tickets(?:/[A-Za-z0-9_-]+(?:/(?:status|assign|work-logs|bitacora(?:/sections/(?:investigacion|causa_raiz|solucion))?))?)?|users(?:/(?:deletion-requests|recovery-requests)(?:/[0-9a-fA-F-]+)?|/[0-9a-fA-F-]+(?:/(?:keys(?:/[0-9]+)?|deletion-requests|unlock|password-reset-token|nfc-cards(?:/[0-9]+)?))?)?)$#', $endpoint)) {
         http_response_code(400);
         echo json_encode(['ok' => false, 'failed_step' => 'web_proxy', 'detail' => 'Ruta de API no permitida.']);
         exit;

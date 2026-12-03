@@ -58,7 +58,10 @@ def get_authenticated_profile(current_user: AuthenticatedUser = Depends(get_curr
     return {
         "user_uuid": str(current_user.user_uuid),
         "username": current_user.username,
+        "first_name": current_user.first_name,
+        "last_name": current_user.last_name,
         "display_name": current_user.display_name,
+        "email": current_user.email,
         "role": current_user.role,
         "can_manage_users": current_user.can_manage_users,
     }

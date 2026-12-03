@@ -44,7 +44,10 @@ RETURNS TABLE (
     user_id INT,
     user_uuid UUID,
     username VARCHAR(50),
+    first_name VARCHAR(60),
+    last_name VARCHAR(60),
     display_name VARCHAR(100),
+    email VARCHAR(255),
     role VARCHAR(20),
     can_manage_users BOOLEAN
 ) AS $$
@@ -54,7 +57,10 @@ BEGIN
         u.id,
         u.user_uuid,
         u.username,
+        u.first_name,
+        u.last_name,
         u.display_name,
+        u.email,
         COALESCE(uh.role, 'AGENT')::VARCHAR(20),
         (UPPER(COALESCE(uh.role, 'AGENT')) = 'ADMIN' OR COALESCE(uh.can_manage_users, FALSE))
     FROM user_credentials uc

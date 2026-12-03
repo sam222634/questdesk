@@ -8,6 +8,10 @@ from app.schemas import (
     PasswordLoginRequest,
     PasswordResetConfirm,
     PasswordResetRequest,
+    RecoveryAdminRequestCreate,
+    RecoveryConfirmRequest,
+    RecoveryRequest,
+    RecoveryValidateRequest,
 )
 from app.security import get_current_user
 
@@ -61,3 +65,35 @@ def password_reset_confirm(
     repo: PostgresAuthRepository = Depends(get_auth_repository),
 ):
     return repo.confirm_password_reset(payload)
+
+
+@router.post("/recovery/request")
+def recovery_request(
+    payload: RecoveryRequest,
+    repo: PostgresAuthRepository = Depends(get_auth_repository),
+):
+    return repo.request_recovery(payload)
+
+
+@router.post("/recovery/validate")
+def recovery_validate(
+    payload: RecoveryValidateRequest,
+    repo: PostgresAuthRepository = Depends(get_auth_repository),
+):
+    return repo.validate_recovery_token(payload)
+
+
+@router.post("/recovery/confirm")
+def recovery_confirm(
+    payload: RecoveryConfirmRequest,
+    repo: PostgresAuthRepository = Depends(get_auth_repository),
+):
+    return repo.confirm_recovery(payload)
+
+
+@router.post("/recovery/admin-request", status_code=201)
+def recovery_admin_request(
+    payload: RecoveryAdminRequestCreate,
+    repo: PostgresAuthRepository = Depends(get_auth_repository),
+):
+    return repo.create_admin_recovery_request(payload)

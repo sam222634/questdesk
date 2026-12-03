@@ -1,12 +1,15 @@
+from typing import Optional
 from uuid import UUID
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Body, Depends
 from app.repositories import PostgresUserRepository, get_user_repository
 from app.schemas import (
+    AdminResetTokenCreate,
     ApiKeyCreate,
     AuthenticatedUser,
     DeletionRequestCreate,
     DeletionRequestDecision,
     NfcCardCreate,
+    RecoveryAdminDecision,
     UserCreate,
     UserUpdate,
 )
@@ -48,6 +51,24 @@ def decide_deletion_request(
     repo: PostgresUserRepository = Depends(get_user_repository),
 ):
     return repo.decide_deletion_request(request_uuid, payload, requester=current_user)
+
+
+@router.get("/recovery-requests")
+def list_recovery_requests(
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    repo: PostgresUserRepository = Depends(get_user_repository),
+):
+    return repo.list_recovery_requests(requester=current_user)
+
+
+@router.patch("/recovery-requests/{request_uuid}")
+def decide_recovery_request(
+    request_uuid: UUID,
+    payload: RecoveryAdminDecision,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    repo: PostgresUserRepository = Depends(get_user_repository),
+):
+    return repo.decide_recovery_request(request_uuid, payload, requester=current_user)
 
 
 @router.patch("/{user_uuid}")
@@ -120,10 +141,12 @@ def unlock_user(
 @router.post("/{user_uuid}/password-reset-token", status_code=201)
 def create_password_reset_token(
     user_uuid: UUID,
+    payload: Optional[AdminResetTokenCreate] = Body(default=None),
     current_user: AuthenticatedUser = Depends(get_current_user),
     repo: PostgresUserRepository = Depends(get_user_repository),
 ):
-    return repo.create_password_reset_token(user_uuid, requester=current_user)
+    ctype = payload.credential_type if payload else "PASSWORD"
+    return repo.create_password_reset_token(user_uuid, requester=current_user, credential_type=ctype)
 
 
 @router.get("/{user_uuid}/nfc-cards")

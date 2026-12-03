@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Literal, Any, Dict, Optional
 from uuid import UUID
 import re
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _HTML_TAG_RE = re.compile(r"<\s*/?\s*[a-zA-Z!?]")
@@ -25,7 +25,10 @@ class AuthenticatedUser(BaseModel):
     user_id: int
     user_uuid: UUID
     username: str
+    first_name: str = ""
+    last_name: str = ""
     display_name: str
+    email: Optional[str] = None
     role: str
     can_manage_users: bool = False
 
@@ -101,7 +104,9 @@ class BitacoraSectionUpdate(BaseModel):
 
 class UserCreate(BaseModel):
     username: str = Field(..., min_length=3, max_length=50, pattern=r"^[a-zA-Z0-9._-]+$")
-    display_name: str = Field(..., min_length=2, max_length=100)
+    first_name: Optional[str] = Field(default=None, min_length=1, max_length=60)
+    last_name: Optional[str] = Field(default=None, max_length=60)
+    display_name: Optional[str] = Field(default=None, min_length=2, max_length=100)
     email: Optional[str] = Field(default=None, max_length=255)
     role: Literal["ADMIN", "SUPERVISOR", "AGENT"] = "AGENT"
     manager_uuid: Optional[UUID] = None
@@ -109,13 +114,33 @@ class UserCreate(BaseModel):
     device_label: str = Field(default="default", min_length=1, max_length=50)
     generate_initial_key: bool = True
 
-    @field_validator("display_name", "device_label")
+    @field_validator("first_name", "last_name", "display_name", "device_label")
     @classmethod
-    def check_safe_user_fields(cls, v: str) -> str:
+    def check_safe_user_fields(cls, v: Optional[str]) -> Optional[str]:
         return _validate_safe_text(v)
+
+    @model_validator(mode="after")
+    def sync_name_fields(self) -> "UserCreate":
+        fn = (self.first_name or "").strip()
+        ln = (self.last_name or "").strip()
+        dn = (self.display_name or "").strip()
+        if not fn and not dn:
+            raise ValueError("Debes indicar el nombre del usuario.")
+        if not fn and dn:
+            parts = dn.split(None, 1)
+            fn = parts[0]
+            ln = parts[1] if len(parts) > 1 else ""
+        if not dn:
+            dn = f"{fn} {ln}".strip()
+        self.first_name = fn
+        self.last_name = ln
+        self.display_name = dn
+        return self
 
 
 class UserUpdate(BaseModel):
+    first_name: Optional[str] = Field(default=None, min_length=1, max_length=60)
+    last_name: Optional[str] = Field(default=None, max_length=60)
     display_name: Optional[str] = Field(default=None, min_length=2, max_length=100)
     email: Optional[str] = Field(default=None, max_length=255)
     role: Optional[Literal["ADMIN", "SUPERVISOR", "AGENT"]] = None
@@ -124,7 +149,7 @@ class UserUpdate(BaseModel):
     can_manage_users: Optional[bool] = None
     is_active: Optional[bool] = None
 
-    @field_validator("display_name")
+    @field_validator("first_name", "last_name", "display_name")
     @classmethod
     def check_safe_display_name(cls, v: Optional[str]) -> Optional[str]:
         return _validate_safe_text(v)
@@ -195,3 +220,51 @@ class NfcCardCreate(BaseModel):
     @classmethod
     def check_safe_card_label(cls, v: str) -> str:
         return _validate_safe_text(v)
+
+
+class RecoveryRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=255, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    credential_type: Literal["PASSWORD", "NFC_PIN", "API_KEY"] = "PASSWORD"
+
+
+class RecoveryValidateRequest(BaseModel):
+    token: str = Field(..., min_length=16, max_length=256)
+
+
+class RecoveryConfirmRequest(BaseModel):
+    token: str = Field(..., min_length=16, max_length=256)
+    new_value: Optional[str] = Field(default=None, max_length=128)
+    confirm_value: Optional[str] = Field(default=None, max_length=128)
+    device_label: str = Field(default="recuperada", min_length=1, max_length=50)
+
+    @field_validator("device_label")
+    @classmethod
+    def check_safe_device_label(cls, v: str) -> str:
+        return _validate_safe_text(v)
+
+
+class RecoveryAdminRequestCreate(BaseModel):
+    first_name: str = Field(..., min_length=2, max_length=60)
+    last_name: str = Field(..., min_length=2, max_length=60)
+    username: Optional[str] = Field(default=None, max_length=50)
+    credential_type: Literal["PASSWORD", "NFC_PIN", "API_KEY"]
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("first_name", "last_name", "username", "notes")
+    @classmethod
+    def check_safe_recovery_req(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_safe_text(v)
+
+
+class RecoveryAdminDecision(BaseModel):
+    decision: Literal["RESOLVED", "REJECTED"]
+    review_notes: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("review_notes")
+    @classmethod
+    def check_safe_notes(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_safe_text(v)
+
+
+class AdminResetTokenCreate(BaseModel):
+    credential_type: Literal["PASSWORD", "NFC_PIN", "API_KEY"] = "PASSWORD"

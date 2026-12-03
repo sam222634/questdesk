@@ -7,6 +7,8 @@ CREATE TABLE IF NOT EXISTS users (
     id SERIAL PRIMARY KEY,
     user_uuid UUID UNIQUE NOT NULL DEFAULT gen_random_uuid(),
     username VARCHAR(50) UNIQUE NOT NULL,
+    first_name VARCHAR(60) NOT NULL DEFAULT '',
+    last_name VARCHAR(60) NOT NULL DEFAULT '',
     display_name VARCHAR(100) NOT NULL,
     email VARCHAR(255) UNIQUE,
     is_active BOOLEAN DEFAULT TRUE,
@@ -57,15 +59,36 @@ CREATE TABLE IF NOT EXISTS user_passwords (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
--- 3.3 Tokens temporales de recuperación de contraseña (SHA-256, un solo uso)
+-- 3.3 Tokens temporales de recuperación de credenciales (SHA-256, un solo uso)
 CREATE TABLE IF NOT EXISTS password_reset_tokens (
     id BIGSERIAL PRIMARY KEY,
     user_id INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    credential_type VARCHAR(20) NOT NULL DEFAULT 'PASSWORD'
+        CHECK (credential_type IN ('PASSWORD', 'NFC_PIN', 'API_KEY')),
     token_hash CHAR(64) UNIQUE NOT NULL,
     expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
     used_at TIMESTAMP WITH TIME ZONE,
     created_by_user_id INT REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+-- 3.5 Solicitudes de recuperación al administrador (cuando el usuario no recuerda su correo)
+CREATE TABLE IF NOT EXISTS credential_recovery_requests (
+    id BIGSERIAL PRIMARY KEY,
+    request_uuid UUID UNIQUE NOT NULL DEFAULT gen_random_uuid(),
+    credential_type VARCHAR(20) NOT NULL
+        CHECK (credential_type IN ('PASSWORD', 'NFC_PIN', 'API_KEY')),
+    requested_first_name VARCHAR(60) NOT NULL,
+    requested_last_name VARCHAR(60) NOT NULL,
+    requested_username VARCHAR(50),
+    matched_user_id INT REFERENCES users(id) ON DELETE SET NULL,
+    notes TEXT,
+    status VARCHAR(20) NOT NULL DEFAULT 'PENDING'
+        CHECK (status IN ('PENDING', 'RESOLVED', 'REJECTED')),
+    reviewed_by_user_id INT REFERENCES users(id) ON DELETE SET NULL,
+    review_notes TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    reviewed_at TIMESTAMP WITH TIME ZONE
 );
 
 -- 3.4 Credenciales NFC + PIN (token opaco SHA-256 + PIN Argon2id + bloqueo 3 + 5 min + 3)
@@ -180,8 +203,11 @@ CREATE INDEX IF NOT EXISTS idx_tickets_code ON tickets(ticket_code);
 CREATE INDEX IF NOT EXISTS idx_work_logs_ticket ON ticket_work_logs(ticket_id);
 CREATE INDEX IF NOT EXISTS idx_user_hierarchy_manager ON user_hierarchy(manager_id);
 CREATE INDEX IF NOT EXISTS idx_user_del_req_status ON user_deletion_requests(status);
+CREATE INDEX IF NOT EXISTS idx_users_first_name ON users(first_name);
+CREATE INDEX IF NOT EXISTS idx_users_last_name ON users(last_name);
 CREATE INDEX IF NOT EXISTS idx_pwd_reset_user ON password_reset_tokens(user_id);
 CREATE INDEX IF NOT EXISTS idx_user_nfc_user ON user_nfc_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_cred_rec_req_status ON credential_recovery_requests(status);
 
 -- ============================================================================
 -- Triggers: Actualización de timestamps y Bus de Eventos nativo (pg_notify)
@@ -258,8 +284,8 @@ FOR EACH ROW EXECUTE FUNCTION notify_ticket_event();
 -- ============================================================================
 -- Datos Semilla Iniciales (Usuario Local por defecto y Catálogos Base)
 -- ============================================================================
-INSERT INTO users (id, username, display_name, email) VALUES
-    (1, 'local', 'Usuario Principal', 'local@questdesk.internal')
+INSERT INTO users (id, username, first_name, last_name, display_name, email) VALUES
+    (1, 'local', 'Usuario', 'Principal', 'Usuario Principal', 'local@questdesk.internal')
 ON CONFLICT (username) DO NOTHING;
 
 SELECT setval(pg_get_serial_sequence('users', 'id'), COALESCE((SELECT MAX(id) FROM users), 1));

@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     smtp_from: str = "no-reply@questdesk.local"
     smtp_use_tls: bool = True
     reset_token_ttl_minutes: int = 30
+    public_base_url: str = "http://127.0.0.3:8080"
 
 
 settings = Settings()

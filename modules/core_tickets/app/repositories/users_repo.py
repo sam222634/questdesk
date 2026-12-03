@@ -14,6 +14,7 @@ from app.schemas import (
     DeletionRequestCreate,
     DeletionRequestDecision,
     NfcCardCreate,
+    RecoveryAdminDecision,
     UserCreate,
     UserUpdate,
 )
@@ -48,6 +49,8 @@ def _get_target_user(cur: psycopg.Cursor, user_uuid: UUID) -> Dict[str, Any]:
             u.id,
             u.user_uuid,
             u.username,
+            u.first_name,
+            u.last_name,
             u.display_name,
             u.email,
             u.is_active,
@@ -73,6 +76,8 @@ def _fetch_public_user(cur: psycopg.Cursor, user_id: int) -> Dict[str, Any]:
         SELECT
             u.user_uuid,
             u.username,
+            u.first_name,
+            u.last_name,
             u.display_name,
             u.email,
             u.is_active,
@@ -105,6 +110,8 @@ class PostgresUserRepository:
                 SELECT
                     u.user_uuid,
                     u.username,
+                    u.first_name,
+                    u.last_name,
                     u.display_name,
                     u.email,
                     u.is_active,
@@ -121,7 +128,7 @@ class PostgresUserRepository:
                 LEFT JOIN user_hierarchy uh ON uh.user_id = u.id
                 LEFT JOIN users mgr ON mgr.id = uh.manager_id
                 LEFT JOIN user_passwords up ON up.user_id = u.id
-                ORDER BY u.is_active DESC, u.display_name ASC
+                ORDER BY u.is_active DESC, u.last_name ASC, u.first_name ASC, u.display_name ASC
                 """
             )
             return cur.fetchall()
@@ -155,11 +162,17 @@ class PostgresUserRepository:
                         clean_email = payload.email.strip() if payload.email and payload.email.strip() else None
                         cur.execute(
                             """
-                            INSERT INTO users (username, display_name, email)
-                            VALUES (%s, %s, %s)
+                            INSERT INTO users (username, first_name, last_name, display_name, email)
+                            VALUES (%s, %s, %s, %s, %s)
                             RETURNING id
                             """,
-                            (payload.username.strip(), payload.display_name.strip(), clean_email),
+                            (
+                                payload.username.strip(),
+                                (payload.first_name or "").strip(),
+                                (payload.last_name or "").strip(),
+                                (payload.display_name or "").strip(),
+                                clean_email,
+                            ),
                         )
                         new_user_id = cur.fetchone()["id"]
 
@@ -249,11 +262,27 @@ class PostgresUserRepository:
                                 )
                             new_manager_id = manager["id"]
 
-                        new_display_name = (
-                            payload.display_name.strip()
-                            if payload.display_name is not None
-                            else target["display_name"]
+                        new_first_name = (
+                            payload.first_name.strip()
+                            if payload.first_name is not None
+                            else target["first_name"]
                         )
+                        new_last_name = (
+                            payload.last_name.strip()
+                            if payload.last_name is not None
+                            else target["last_name"]
+                        )
+                        if payload.display_name is not None:
+                            new_display_name = payload.display_name.strip()
+                            if payload.first_name is None and payload.last_name is None:
+                                parts = new_display_name.split(None, 1)
+                                new_first_name = parts[0] if parts else ""
+                                new_last_name = parts[1] if len(parts) > 1 else ""
+                        elif payload.first_name is not None or payload.last_name is not None:
+                            new_display_name = f"{new_first_name} {new_last_name}".strip()
+                        else:
+                            new_display_name = target["display_name"]
+
                         new_email = (
                             (payload.email.strip() or None)
                             if payload.email is not None
@@ -272,10 +301,10 @@ class PostgresUserRepository:
                         cur.execute(
                             """
                             UPDATE users
-                            SET display_name = %s, email = %s, is_active = %s
+                            SET first_name = %s, last_name = %s, display_name = %s, email = %s, is_active = %s
                             WHERE id = %s
                             """,
-                            (new_display_name, new_email, new_is_active, target["id"]),
+                            (new_first_name, new_last_name, new_display_name, new_email, new_is_active, target["id"]),
                         )
 
                         current_step = "upsert_user_hierarchy"
@@ -589,7 +618,12 @@ class PostgresUserRepository:
                     )
                     return _fetch_public_user(cur, target["id"])
 
-    def create_password_reset_token(self, user_uuid: UUID, requester: AuthenticatedUser) -> Dict[str, Any]:
+    def create_password_reset_token(
+        self,
+        user_uuid: UUID,
+        requester: AuthenticatedUser,
+        credential_type: str = "PASSWORD",
+    ) -> Dict[str, Any]:
         _assert_can_manage(requester)
         with get_db_connection() as conn:
             with conn.transaction():
@@ -607,16 +641,81 @@ class PostgresUserRepository:
                     expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.reset_token_ttl_minutes)
                     cur.execute(
                         """
-                        INSERT INTO password_reset_tokens (user_id, token_hash, expires_at, created_by_user_id)
-                        VALUES (%s, %s, %s, %s)
+                        INSERT INTO password_reset_tokens (user_id, credential_type, token_hash, expires_at, created_by_user_id)
+                        VALUES (%s, %s, %s, %s, %s)
                         """,
-                        (target["id"], sha256_hex(raw_token), expires_at, requester.user_id),
+                        (target["id"], credential_type, sha256_hex(raw_token), expires_at, requester.user_id),
                     )
                     return {
                         "username": target["username"],
+                        "credential_type": credential_type,
                         "reset_token": raw_token,
+                        "recovery_url": f"{settings.public_base_url.rstrip('/')}/?recover_token={raw_token}",
                         "expires_at": expires_at,
                     }
+
+    def list_recovery_requests(self, requester: AuthenticatedUser) -> List[Dict[str, Any]]:
+        _assert_admin(requester)
+        with get_db_connection() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    r.request_uuid,
+                    r.credential_type,
+                    r.requested_first_name,
+                    r.requested_last_name,
+                    r.requested_username,
+                    m.user_uuid AS matched_user_uuid,
+                    m.username AS matched_username,
+                    m.display_name AS matched_display_name,
+                    r.notes,
+                    r.status,
+                    rev.username AS reviewed_by_username,
+                    r.review_notes,
+                    r.created_at,
+                    r.reviewed_at
+                FROM credential_recovery_requests r
+                LEFT JOIN users m ON m.id = r.matched_user_id
+                LEFT JOIN users rev ON rev.id = r.reviewed_by_user_id
+                ORDER BY (r.status = 'PENDING') DESC, r.created_at DESC
+                """
+            )
+            return cur.fetchall()
+
+    def decide_recovery_request(
+        self,
+        request_uuid: UUID,
+        payload: RecoveryAdminDecision,
+        requester: AuthenticatedUser,
+    ) -> Dict[str, Any]:
+        _assert_admin(requester)
+        with get_db_connection() as conn:
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT id, status FROM credential_recovery_requests WHERE request_uuid = %s FOR UPDATE",
+                        (request_uuid,),
+                    )
+                    row = cur.fetchone()
+                    if not row:
+                        raise NotFoundError("La solicitud de recuperación no fue encontrada.", step="lookup_recovery_request")
+                    if row["status"] != "PENDING":
+                        raise ConflictError("La solicitud de recuperación ya fue atendida.", step="check_request_pending")
+
+                    clean_notes = payload.review_notes.strip() if payload.review_notes and payload.review_notes.strip() else None
+                    cur.execute(
+                        """
+                        UPDATE credential_recovery_requests
+                        SET status = %s,
+                            reviewed_by_user_id = %s,
+                            review_notes = %s,
+                            reviewed_at = NOW()
+                        WHERE id = %s
+                        RETURNING request_uuid, status, review_notes, reviewed_at
+                        """,
+                        (payload.decision, requester.user_id, clean_notes, row["id"]),
+                    )
+                    return {**cur.fetchone(), "reviewed_by_username": requester.username}
 
     def list_user_nfc_cards(self, user_uuid: UUID, requester: AuthenticatedUser) -> List[Dict[str, Any]]:
         _assert_can_manage(requester)
