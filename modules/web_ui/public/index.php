@@ -190,15 +190,12 @@ require __DIR__ . '/proxy_handler.php';
       <nav class="top-nav" aria-label="Navegación principal">
         <button type="button" data-nav-view="summary" class="on">Resumen</button>
         <button type="button" data-nav-view="tickets">Tickets</button>
-        <button type="button" id="btnNavUsersTop" data-nav-view="users" style="display:none;">Usuarios</button>
+        <button type="button" id="btnNavUsersTop" data-nav-view="users" style="display:none;">
+          Usuarios<span id="navUsersPendingTop" class="count-badge zero">0</span>
+        </button>
       </nav>
       <span class="sp"></span>
       <button type="button" id="btnOpenNewTicket" class="pri" style="display:none;">+ Nuevo ticket</button>
-      <select id="themeSelectTop" class="theme-select theme-select-top" aria-label="Tema de la interfaz">
-        <option value="system">Sistema</option>
-        <option value="light">Claro</option>
-        <option value="dark">Oscuro</option>
-      </select>
       <div class="user-chip">
         <span id="userDisplayName" class="user-chip-name"></span>
         <span id="userRoleBadge" class="badge"></span>
@@ -218,7 +215,9 @@ require __DIR__ . '/proxy_handler.php';
       <div class="drawer-nav sec">
         <button type="button" data-nav-view="summary" class="on">Resumen</button>
         <button type="button" data-nav-view="tickets">Tickets</button>
-        <button type="button" id="btnNavUsersDrawer" data-nav-view="users" style="display:none;">Usuarios</button>
+        <button type="button" id="btnNavUsersDrawer" data-nav-view="users" style="display:none;">
+          Usuarios<span id="navUsersPendingDrawer" class="count-badge zero">0</span>
+        </button>
       </div>
 
       <div class="sec">
@@ -278,6 +277,20 @@ require __DIR__ . '/proxy_handler.php';
           <h2 style="margin-bottom:12px;">Distribución por área</h2>
           <div id="queueDistribution" class="stack" style="gap:4px;"></div>
         </div>
+
+        <div id="summaryPendingSection" class="stack" style="display:none;">
+          <h2>Solicitudes pendientes de atención</h2>
+          <div class="kpis">
+            <button type="button" id="kpiCardPendingDeletions" class="kpi-card clickable" data-open-users-tab="tabUsersDeletions">
+              <span class="mut sm">Solicitudes de baja pendientes</span>
+              <b id="kpiPendingDeletions">0</b>
+            </button>
+            <button type="button" id="kpiCardPendingRecoveries" class="kpi-card clickable" data-open-users-tab="tabUsersRecovery" style="display:none;">
+              <span class="mut sm">Solicitudes de recuperación pendientes</span>
+              <b id="kpiPendingRecoveries">0</b>
+            </button>
+          </div>
+        </div>
       </section>
 
       <section id="viewTickets" class="stack" style="display:none;">
@@ -285,6 +298,11 @@ require __DIR__ . '/proxy_handler.php';
           <div>
             <h1>Tickets</h1>
             <div id="ticketsCount" class="mut sm">0 registros</div>
+          </div>
+          <span class="sp"></span>
+          <div class="view-toggle" role="group" aria-label="Vista de tickets">
+            <button type="button" class="on" data-tickets-view="cards">Tarjetas</button>
+            <button type="button" data-tickets-view="table">Tabla</button>
           </div>
         </div>
 
@@ -314,7 +332,9 @@ require __DIR__ . '/proxy_handler.php';
           </label>
         </div>
 
-        <div class="card tw">
+        <div id="ticketsCardsGrid" class="cards-grid"></div>
+
+        <div id="ticketsTableWrap" class="card tw" style="display:none;">
           <table>
             <thead>
               <tr>
@@ -410,9 +430,17 @@ require __DIR__ . '/proxy_handler.php';
       </section>
 
       <section id="viewUsers" class="stack" style="display:none;">
-        <div>
-          <h1>Usuarios y credenciales</h1>
-          <div class="mut sm">Gestión de cuentas, llaves de acceso, tarjetas NFC y solicitudes</div>
+        <div class="row">
+          <div>
+            <h1>Usuarios y credenciales</h1>
+            <div class="mut sm">Gestión de cuentas, llaves de acceso, tarjetas NFC y solicitudes</div>
+          </div>
+          <span class="sp"></span>
+          <div class="view-toggle" role="group" aria-label="Vista de usuarios">
+            <button type="button" class="on" data-users-view="cards">Tarjetas</button>
+            <button type="button" data-users-view="table">Tabla</button>
+          </div>
+          <button type="button" id="btnOpenNewUser" class="pri">+ Nuevo usuario</button>
         </div>
 
         <div id="usersAdminError" class="alert" role="alert" style="display:none;margin:0;"></div>
@@ -423,63 +451,17 @@ require __DIR__ . '/proxy_handler.php';
 
         <div class="tabs" style="margin:0;">
           <button type="button" class="users-tab-btn on" data-users-tab="tabUsersList">Directorio de usuarios</button>
-          <button type="button" class="users-tab-btn" data-users-tab="tabUsersDeletions">Solicitudes de baja</button>
-          <button type="button" id="btnTabUsersRecovery" class="users-tab-btn" data-users-tab="tabUsersRecovery" style="display:none;">Solicitudes de recuperación</button>
+          <button type="button" class="users-tab-btn" data-users-tab="tabUsersDeletions">
+            Solicitudes de baja<span id="badgePendingDeletions" class="count-badge zero">0</span>
+          </button>
+          <button type="button" id="btnTabUsersRecovery" class="users-tab-btn" data-users-tab="tabUsersRecovery" style="display:none;">
+            Solicitudes de recuperación<span id="badgePendingRecoveries" class="count-badge zero">0</span>
+          </button>
         </div>
 
         <div id="tabUsersList" class="users-tab-pane stack">
-          <form id="formUserCreateEdit" class="card pad">
-            <input type="hidden" id="editUserUuid" />
-            <div class="row" style="margin-bottom:12px;">
-              <h2 id="userFormTitle">Nuevo usuario</h2>
-              <span class="sp"></span>
-              <button type="button" id="btnResetUserForm">Limpiar formulario</button>
-            </div>
-            <div class="grid2">
-              <div class="f">
-                <label for="userFirstName">Nombre</label>
-                <input type="text" id="userFirstName" required placeholder="Ej. Carlos" />
-              </div>
-              <div class="f">
-                <label for="userLastName">Apellido</label>
-                <input type="text" id="userLastName" required placeholder="Ej. Pérez" />
-              </div>
-              <div class="f">
-                <label for="userUsername">Usuario (slug único)</label>
-                <input type="text" id="userUsername" required placeholder="ej. carlos_perez" />
-              </div>
-              <div class="f">
-                <label for="userEmail">Correo electrónico</label>
-                <input type="email" id="userEmail" placeholder="carlos@empresa.local" />
-              </div>
-              <div class="f">
-                <label for="userRole">Rol operativo</label>
-                <select id="userRole">
-                  <option value="AGENT">AGENT</option>
-                  <option value="SUPERVISOR">SUPERVISOR</option>
-                  <option value="ADMIN">ADMIN</option>
-                </select>
-              </div>
-              <div class="f">
-                <label for="userManagerUuid">Supervisor directo</label>
-                <select id="userManagerUuid"></select>
-              </div>
-              <div class="f" id="userDeviceLabelWrap">
-                <label for="userDeviceLabel">Etiqueta de llave inicial</label>
-                <input type="text" id="userDeviceLabel" value="pc_principal" />
-              </div>
-              <div class="f" id="userCanManageWrap" style="display:flex;align-items:flex-end;">
-                <label class="check-inline">
-                  <input type="checkbox" id="userCanManage" />
-                  <span>Puede gestionar usuarios no-ADMIN</span>
-                </label>
-              </div>
-            </div>
-            <button type="submit" class="pri">Guardar usuario</button>
-          </form>
-
-          <div class="card tw">
-            <div class="row sm" style="padding:10px 16px;border-bottom:1px solid var(--line);">
+          <div class="card pad" style="padding:10px 16px;">
+            <div class="row sm">
               <span class="mut">Tipo de credencial para botón "Enlace":</span>
               <select id="directoryResetType" style="width:auto;height:30px;font-size:12.5px;">
                 <option value="PASSWORD">Contraseña</option>
@@ -487,6 +469,11 @@ require __DIR__ . '/proxy_handler.php';
                 <option value="API_KEY">API Key</option>
               </select>
             </div>
+          </div>
+
+          <div id="usersCardsGrid" class="cards-grid"></div>
+
+          <div id="usersTableWrap" class="card tw" style="display:none;">
             <table>
               <thead>
                 <tr>

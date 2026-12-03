@@ -1,4 +1,6 @@
 const THEME_STORAGE_KEY = 'questdesk_theme';
+const TICKETS_VIEW_KEY = 'questdesk_tickets_view';
+const USERS_VIEW_KEY = 'questdesk_users_view';
 let currentAppView = 'summary';
 
 function escapeHtml(str) {
@@ -106,7 +108,7 @@ function applyThemePreference(theme) {
   } catch (err) {
     console.warn('No se pudo guardar el tema en localStorage:', err);
   }
-  ['themeSelectAuth', 'themeSelectTop', 'themeSelectDrawer'].forEach(id => {
+  ['themeSelectAuth', 'themeSelectDrawer'].forEach(id => {
     const sel = document.getElementById(id);
     if (sel) sel.value = valid;
   });
@@ -121,11 +123,76 @@ function initThemePreference() {
   }
   applyThemePreference(saved);
 
-  ['themeSelectAuth', 'themeSelectTop', 'themeSelectDrawer'].forEach(id => {
+  ['themeSelectAuth', 'themeSelectDrawer'].forEach(id => {
     document.getElementById(id)?.addEventListener('change', (e) => {
       applyThemePreference(e.target.value);
     });
   });
+}
+
+function getSavedViewMode(storageKey) {
+  try {
+    return localStorage.getItem(storageKey) === 'table' ? 'table' : 'cards';
+  } catch (err) {
+    console.warn('No se pudo leer preferencia de vista:', err);
+    return 'cards';
+  }
+}
+
+function saveViewMode(storageKey, mode) {
+  try {
+    localStorage.setItem(storageKey, mode);
+  } catch (err) {
+    console.warn('No se pudo guardar preferencia de vista:', err);
+  }
+}
+
+function applyTicketsViewMode(mode) {
+  const effective = mode === 'table' ? 'table' : 'cards';
+  saveViewMode(TICKETS_VIEW_KEY, effective);
+  const cardsEl = document.getElementById('ticketsCardsGrid');
+  const tableEl = document.getElementById('ticketsTableWrap');
+  if (cardsEl) cardsEl.style.display = effective === 'cards' ? 'grid' : 'none';
+  if (tableEl) tableEl.style.display = effective === 'table' ? 'block' : 'none';
+  document.querySelectorAll('[data-tickets-view]').forEach(btn => {
+    btn.classList.toggle('on', btn.dataset.ticketsView === effective);
+  });
+}
+
+function applyUsersViewMode(mode) {
+  const effective = mode === 'table' ? 'table' : 'cards';
+  saveViewMode(USERS_VIEW_KEY, effective);
+  const cardsEl = document.getElementById('usersCardsGrid');
+  const tableEl = document.getElementById('usersTableWrap');
+  if (cardsEl) cardsEl.style.display = effective === 'cards' ? 'grid' : 'none';
+  if (tableEl) tableEl.style.display = effective === 'table' ? 'block' : 'none';
+  document.querySelectorAll('[data-users-view]').forEach(btn => {
+    btn.classList.toggle('on', btn.dataset.usersView === effective);
+  });
+}
+
+function setPendingCountBadges(delCount, recCount, canManage, isAdmin) {
+  const setBadge = (id, count) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = String(count);
+    el.classList.toggle('zero', count <= 0);
+  };
+  const total = delCount + (isAdmin ? recCount : 0);
+  setBadge('navUsersPendingTop', total);
+  setBadge('navUsersPendingDrawer', total);
+  setBadge('badgePendingDeletions', delCount);
+  setBadge('badgePendingRecoveries', recCount);
+
+  const kpiDel = document.getElementById('kpiPendingDeletions');
+  const kpiRec = document.getElementById('kpiPendingRecoveries');
+  if (kpiDel) kpiDel.textContent = String(delCount);
+  if (kpiRec) kpiRec.textContent = String(recCount);
+
+  const section = document.getElementById('summaryPendingSection');
+  const recCard = document.getElementById('kpiCardPendingRecoveries');
+  if (section) section.style.display = canManage ? 'grid' : 'none';
+  if (recCard) recCard.style.display = isAdmin ? 'grid' : 'none';
 }
 
 function closeUserMenu() {
@@ -144,7 +211,7 @@ function toggleUserMenu() {
   if (burger) burger.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
 
-function showAppView(viewName) {
+function showAppView(viewName, options = {}) {
   currentAppView = viewName;
   closeUserMenu();
   const views = {
@@ -163,8 +230,13 @@ function showAppView(viewName) {
     btn.classList.toggle('on', btn.dataset.navView === activeNavKey);
   });
 
+  if (viewName === 'summary' && typeof refreshPendingRequestBadges === 'function') {
+    refreshPendingRequestBadges();
+  }
   if (viewName === 'users' && typeof loadUsersAdminData === 'function') {
-    if (typeof activateUsersTab === 'function') activateUsersTab('tabUsersList');
+    if (typeof activateUsersTab === 'function') {
+      activateUsersTab(options.usersTab || 'tabUsersList');
+    }
     loadUsersAdminData();
   }
 }
@@ -190,6 +262,18 @@ async function navigateToTicketsWithFilter(opts = {}) {
 
 document.addEventListener('DOMContentLoaded', () => {
   initThemePreference();
+  applyTicketsViewMode(getSavedViewMode(TICKETS_VIEW_KEY));
+  applyUsersViewMode(getSavedViewMode(USERS_VIEW_KEY));
+
+  document.querySelectorAll('[data-tickets-view]').forEach(btn => {
+    btn.addEventListener('click', () => applyTicketsViewMode(btn.dataset.ticketsView));
+  });
+  document.querySelectorAll('[data-users-view]').forEach(btn => {
+    btn.addEventListener('click', () => applyUsersViewMode(btn.dataset.usersView));
+  });
+  document.querySelectorAll('[data-open-users-tab]').forEach(btn => {
+    btn.addEventListener('click', () => showAppView('users', { usersTab: btn.dataset.openUsersTab }));
+  });
 
   document.getElementById('btnUserMenu')?.addEventListener('click', (e) => {
     e.stopPropagation();

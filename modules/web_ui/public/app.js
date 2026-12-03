@@ -18,12 +18,14 @@ function clearClientState() {
   lastActivityResetMs = 0;
 
   [
+    'ticketsCardsGrid',
     'ticketsTableBody',
     'bitacoraSections',
     'workLogsContainer',
     'auditLogsContainer',
     'quickStatusActions',
     'queueDistribution',
+    'usersCardsGrid',
     'usersAdminTableBody',
     'deletionRequestsList',
     'recoveryRequestsList',
@@ -42,6 +44,7 @@ function clearClientState() {
     'loginNfcForm',
     'formChangePassword',
     'formEditBitacora',
+    'formUserCreateEdit',
   ].forEach(id => {
     document.getElementById(id)?.reset();
   });
@@ -52,10 +55,13 @@ function clearClientState() {
     'modalEditBitacora',
     'modalUserKeys',
     'modalUserNfc',
+    'modalUserForm',
   ].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = 'none';
   });
+
+  setPendingCountBadges(0, 0, false, false);
 
   ['btnNavUsersTop', 'btnNavUsersDrawer', 'btnOpenNewTicket'].forEach(id => {
     const el = document.getElementById(id);
@@ -131,8 +137,7 @@ async function checkSession(expiredNotice = false) {
     lastActivityResetMs = Date.now();
     resetIdleTimer();
     showAppView('summary');
-    await loadCatalogs();
-    await loadTickets();
+    await Promise.all([loadCatalogs(), loadTickets(), refreshPendingRequestBadges()]);
     return;
   }
 
@@ -249,6 +254,33 @@ function updateDashboardKPIs(summary) {
   }).join('');
 }
 
+async function refreshPendingRequestBadges() {
+  if (!currentUser) {
+    setPendingCountBadges(0, 0, false, false);
+    return;
+  }
+  const isAdmin = currentUser.role === 'ADMIN';
+  const canManage = isAdmin || currentUser.can_manage_users === true;
+  if (!canManage) {
+    setPendingCountBadges(0, 0, false, false);
+    return;
+  }
+
+  const reqs = [fetch('/?api=/users/deletion-requests')];
+  if (isAdmin) reqs.push(fetch('/?api=/users/recovery-requests'));
+
+  const responses = await Promise.all(reqs);
+  if (responses.some(r => r.status === 401)) {
+    await handleExpiredSession();
+    return;
+  }
+  const delList = responses[0]?.ok ? await responses[0].json().catch(() => []) : [];
+  const recList = responses[1]?.ok ? await responses[1].json().catch(() => []) : [];
+  const delPending = Array.isArray(delList) ? delList.filter(r => r.status === 'PENDING').length : 0;
+  const recPending = Array.isArray(recList) ? recList.filter(r => r.status === 'PENDING').length : 0;
+  setPendingCountBadges(delPending, recPending, canManage, isAdmin);
+}
+
 function renderTicketsTable() {
   const search = document.getElementById('filterSearch').value.trim().toLowerCase();
   const statusVal = document.getElementById('filterStatus').value;
@@ -277,8 +309,12 @@ function renderTicketsTable() {
 
   document.getElementById('ticketsCount').textContent = `${filtered.length} registros`;
   const tbody = document.getElementById('ticketsTableBody');
+  const cardsGrid = document.getElementById('ticketsCardsGrid');
   if (!filtered.length) {
     tbody.innerHTML = '<tr><td colspan="8" class="mut">No hay tickets que coincidan con los filtros actuales.</td></tr>';
+    if (cardsGrid) {
+      cardsGrid.innerHTML = '<div class="card pad mut">No hay tickets que coincidan con los filtros actuales.</div>';
+    }
     return;
   }
 
@@ -296,6 +332,29 @@ function renderTicketsTable() {
         <td class="mono">${Number(t.total_minutes)} min</td>
       </tr>`;
   }).join('');
+
+  if (cardsGrid) {
+    cardsGrid.innerHTML = filtered.map(t => {
+      const code = escapeHtml(t.ticket_code);
+      return `
+        <article class="item-card clk" data-ticket-code="${code}">
+          <div class="row">
+            <span class="mono mut">${code}</span>
+            <span class="sp"></span>
+            <span class="badge b-${escapeHtml(t.priority_name)}">${escapeHtml(t.priority_name)}</span>
+            <span class="badge b-${escapeHtml(t.status_name)}">${escapeHtml(t.status_name)}</span>
+          </div>
+          <div style="font-weight:600;">${escapeHtml(t.title)}</div>
+          <div class="row sm mut">
+            <span>${escapeHtml(t.queue_name)}</span>
+            <span>·</span>
+            <span>${escapeHtml(t.assignee_display_name || 'Sin asignar')}</span>
+            <span class="sp"></span>
+            <span class="mono">${Number(t.estimated_points)} pts · ${Number(t.total_minutes)} min</span>
+          </div>
+        </article>`;
+    }).join('');
+  }
 }
 
 async function loadTickets() {
@@ -648,6 +707,10 @@ document.getElementById('showClosed')?.addEventListener('change', loadTickets);
 document.getElementById('ticketsTableBody')?.addEventListener('click', (e) => {
   const row = e.target.closest('tr[data-ticket-code]');
   if (row) selectTicket(row.dataset.ticketCode, true);
+});
+document.getElementById('ticketsCardsGrid')?.addEventListener('click', (e) => {
+  const card = e.target.closest('[data-ticket-code]');
+  if (card) selectTicket(card.dataset.ticketCode, true);
 });
 
 document.querySelectorAll('[data-kpi-filter]').forEach(card => {

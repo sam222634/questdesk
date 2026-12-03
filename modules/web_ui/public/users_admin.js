@@ -73,13 +73,26 @@ function renderSupervisorSelect() {
   }
 }
 
+function openUserFormModal() {
+  showError(null, 'userModalFormError');
+  document.getElementById('modalUserForm').style.display = 'grid';
+}
+
+function closeUserFormModal() {
+  showError(null, 'userModalFormError');
+  document.getElementById('modalUserForm').style.display = 'none';
+}
+
 function renderUsersAdminTable() {
   const tbody = document.getElementById('usersAdminTableBody');
+  const cardsGrid = document.getElementById('usersCardsGrid');
   if (!adminUsersCache.length) {
     tbody.innerHTML = '<tr><td colspan="7" class="mut">Sin usuarios registrados.</td></tr>';
+    if (cardsGrid) cardsGrid.innerHTML = '<div class="card pad mut">Sin usuarios registrados.</div>';
     return;
   }
   const isAdmin = isAdminUser();
+  const cardsHtml = [];
   tbody.innerHTML = adminUsersCache.map(u => {
     const uuid = escapeHtml(u.user_uuid);
     const uname = escapeHtml(u.username);
@@ -113,6 +126,25 @@ function renderUsersAdminTable() {
       ? '<span class="badge b-BLOCKED">Bloqueado</span>'
       : (u.is_active ? '<span class="badge b-RESOLVED">Activo</span>' : '<span class="badge">Inactivo</span>');
 
+    cardsHtml.push(`
+      <article class="item-card">
+        <div class="row">
+          <strong>${escapeHtml(fullName)}</strong>
+          <span class="sp"></span>
+          ${statusBadge}
+        </div>
+        <div class="row sm mut">
+          <span class="mono">@${uname}</span>
+          <span>·</span>
+          <span class="badge">${escapeHtml(u.role)}${permTag}</span>
+          <span>·</span>
+          <span class="mono">${Number(u.active_keys_count || 0)} llaves</span>
+        </div>
+        ${u.email ? `<div class="sm mut">${escapeHtml(u.email)}</div>` : ''}
+        <div class="sm mut">Supervisor: ${escapeHtml(u.manager_display_name || '-')}</div>
+        <div class="row" style="gap:6px;margin-top:4px;">${actionBtns || '<span class="mut sm">Protegido</span>'}</div>
+      </article>`);
+
     return `
       <tr>
         <td class="mono">${uname}</td>
@@ -127,6 +159,10 @@ function renderUsersAdminTable() {
         <td><div class="row" style="gap:6px;">${actionBtns || '<span class="mut sm">Protegido</span>'}</div></td>
       </tr>`;
   }).join('');
+
+  if (cardsGrid) {
+    cardsGrid.innerHTML = cardsHtml.join('');
+  }
 }
 
 function renderDeletionRequests(requests) {
@@ -226,17 +262,25 @@ async function loadUsersAdminData() {
   renderSupervisorSelect();
   renderUsersAdminTable();
 
+  let delList = [];
+  let recList = [];
   if (delRes.ok) {
-    renderDeletionRequests(await delRes.json());
+    delList = await delRes.json();
+    renderDeletionRequests(delList);
   }
   if (recRes && recRes.ok) {
-    renderRecoveryRequests(await recRes.json());
+    recList = await recRes.json();
+    renderRecoveryRequests(recList);
   }
+  const delPending = Array.isArray(delList) ? delList.filter(r => r.status === 'PENDING').length : 0;
+  const recPending = Array.isArray(recList) ? recList.filter(r => r.status === 'PENDING').length : 0;
+  const canManage = isAdmin || Boolean(currentUser && currentUser.can_manage_users === true);
+  setPendingCountBadges(delPending, recPending, canManage, isAdmin);
 }
 
 async function submitUserForm(e) {
   e.preventDefault();
-  showUsersModalError(null);
+  showError(null, 'userModalFormError');
   showGeneratedSecret('', '');
 
   const editUuid = document.getElementById('editUserUuid').value;
@@ -289,10 +333,11 @@ async function submitUserForm(e) {
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    showUsersModalError(data.detail || 'No se pudo guardar el usuario.');
+    showError(data.detail || 'No se pudo guardar el usuario.', 'userModalFormError');
     return;
   }
 
+  closeUserFormModal();
   if (data.initial_api_key) {
     showGeneratedSecret(`API Key inicial (${data.username}) — cópiala ahora`, data.initial_api_key);
   } else {
@@ -403,7 +448,7 @@ async function handleUsersTableClick(e) {
     document.getElementById('userManagerUuid').value = u.manager_uuid || '';
     document.getElementById('userCanManage').checked = Boolean(u.can_manage_users);
     document.getElementById('userDeviceLabelWrap').style.display = 'none';
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    openUserFormModal();
     return;
   }
 
@@ -504,7 +549,12 @@ document.getElementById('btnCopyGeneratedSecret')?.addEventListener('click', asy
   }
 });
 
-document.getElementById('btnResetUserForm')?.addEventListener('click', resetUserForm);
+document.getElementById('btnOpenNewUser')?.addEventListener('click', () => {
+  resetUserForm();
+  openUserFormModal();
+});
+document.getElementById('btnCloseUserForm')?.addEventListener('click', closeUserFormModal);
+document.getElementById('btnCancelUserForm')?.addEventListener('click', closeUserFormModal);
 document.getElementById('btnCloseKeysPanel')?.addEventListener('click', () => {
   document.getElementById('modalUserKeys').style.display = 'none';
   selectedKeysUserUuid = null;
@@ -520,6 +570,7 @@ document.querySelectorAll('.users-tab-btn').forEach(btn => {
 
 document.getElementById('formUserCreateEdit')?.addEventListener('submit', submitUserForm);
 document.getElementById('usersAdminTableBody')?.addEventListener('click', handleUsersTableClick);
+document.getElementById('usersCardsGrid')?.addEventListener('click', handleUsersTableClick);
 
 document.getElementById('formCreateApiKey')?.addEventListener('submit', async (e) => {
   e.preventDefault();

@@ -130,3 +130,61 @@ if (!defined('QUESTDESK_ENTRYPOINT')) {
       <div id="userNfcList"></div>
     </div>
   </div>
+
+  <div id="modalUserForm" class="modal-bg" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="userFormTitle">
+    <div class="card modal">
+      <div class="row" style="margin-bottom:12px;">
+        <h1 id="userFormTitle">Nuevo usuario</h1>
+        <span class="sp"></span>
+        <button type="button" id="btnCloseUserForm">Cerrar</button>
+      </div>
+      <div id="userModalFormError" class="alert" role="alert" style="display:none;"></div>
+      <form id="formUserCreateEdit">
+        <input type="hidden" id="editUserUuid" />
+        <div class="grid2">
+          <div class="f">
+            <label for="userFirstName">Nombre</label>
+            <input type="text" id="userFirstName" required placeholder="Ej. Carlos" />
+          </div>
+          <div class="f">
+            <label for="userLastName">Apellido</label>
+            <input type="text" id="userLastName" required placeholder="Ej. Pérez" />
+          </div>
+          <div class="f">
+            <label for="userUsername">Usuario (slug único)</label>
+            <input type="text" id="userUsername" required placeholder="ej. carlos_perez" />
+          </div>
+          <div class="f">
+            <label for="userEmail">Correo electrónico</label>
+            <input type="email" id="userEmail" placeholder="carlos@empresa.local" />
+          </div>
+          <div class="f">
+            <label for="userRole">Rol operativo</label>
+            <select id="userRole">
+              <option value="AGENT">AGENT</option>
+              <option value="SUPERVISOR">SUPERVISOR</option>
+              <option value="ADMIN">ADMIN</option>
+            </select>
+          </div>
+          <div class="f">
+            <label for="userManagerUuid">Supervisor directo</label>
+            <select id="userManagerUuid"></select>
+          </div>
+          <div class="f" id="userDeviceLabelWrap">
+            <label for="userDeviceLabel">Etiqueta de llave inicial</label>
+            <input type="text" id="userDeviceLabel" value="pc_principal" />
+          </div>
+          <div class="f" id="userCanManageWrap" style="display:flex;align-items:flex-end;">
+            <label class="check-inline">
+              <input type="checkbox" id="userCanManage" />
+              <span>Puede gestionar usuarios no-ADMIN</span>
+            </label>
+          </div>
+        </div>
+        <div class="foot">
+          <button type="button" id="btnCancelUserForm">Cancelar</button>
+          <button type="submit" class="pri">Guardar usuario</button>
+        </div>
+      </form>
+    </div>
+  </div>
