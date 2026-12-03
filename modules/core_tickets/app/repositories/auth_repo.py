@@ -315,8 +315,8 @@ class PostgresAuthRepository:
                         expires_at = datetime.now(timezone.utc) + timedelta(minutes=settings.reset_token_ttl_minutes)
                         cur.execute(
                             """
-                            INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
-                            VALUES (%s, %s, %s)
+                            INSERT INTO password_reset_tokens (user_id, token_hash, credential_type, expires_at)
+                            VALUES (%s, %s, 'PASSWORD', %s)
                             """,
                             (user["id"], sha256_hex(raw_token), expires_at),
                         )
@@ -337,7 +337,9 @@ class PostgresAuthRepository:
                             SELECT r.id, r.user_id, r.expires_at, r.used_at
                             FROM password_reset_tokens r
                             JOIN users u ON u.id = r.user_id
-                            WHERE r.token_hash = %s AND u.is_active = TRUE
+                            WHERE r.token_hash = %s
+                              AND r.credential_type = 'PASSWORD'
+                              AND u.is_active = TRUE
                             FOR UPDATE OF r
                             """,
                             (token_hash,),
@@ -533,6 +535,28 @@ class PostgresAuthRepository:
         with get_db_connection() as conn:
             with conn.transaction():
                 with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT request_uuid, status
+                        FROM credential_recovery_requests
+                        WHERE status = 'PENDING'
+                          AND LOWER(requested_first_name) = LOWER(%s)
+                          AND LOWER(requested_last_name) = LOWER(%s)
+                          AND credential_type = %s
+                        ORDER BY created_at DESC
+                        LIMIT 1
+                        """,
+                        (fn, ln, payload.credential_type),
+                    )
+                    existing = cur.fetchone()
+                    if existing:
+                        return {
+                            "ok": True,
+                            "request_uuid": str(existing["request_uuid"]),
+                            "status": existing["status"],
+                            "detail": "Tu solicitud de recuperación fue enviada al administrador.",
+                        }
+
                     matched_user_id = None
                     if uname:
                         cur.execute("SELECT id FROM users WHERE LOWER(username) = LOWER(%s) LIMIT 1", (uname,))

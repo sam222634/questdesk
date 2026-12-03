@@ -146,3 +146,77 @@ def test_nombres_separados_y_recuperacion_contextual_completa():
                         "DELETE FROM credential_recovery_requests WHERE requested_first_name = 'Lucía' AND requested_last_name = 'Mendoza'"
                     )
                     cur.execute("DELETE FROM users WHERE username = %s", (test_username,))
+
+
+def test_legacy_password_reset_rejects_non_password_token():
+    test_username = "pytest_nfc_isolation"
+
+    try:
+        with TestClient(app) as client:
+            res_u = client.post(
+                "/api/v1/users",
+                headers=_headers("questdesk-local-dev-key"),
+                json={
+                    "username": test_username,
+                    "first_name": "Marco",
+                    "last_name": "Solis",
+                    "email": "marco.solis@empresa.local",
+                    "role": "AGENT",
+                    "device_label": "pc_marco",
+                },
+            )
+            assert res_u.status_code == 201
+            u_uuid = res_u.json()["user_uuid"]
+
+            tok_nfc = client.post(
+                f"/api/v1/users/{u_uuid}/password-reset-token",
+                headers=_headers("questdesk-local-dev-key"),
+                json={"credential_type": "NFC_PIN"},
+            ).json()["reset_token"]
+
+            res_legacy = client.post(
+                "/api/v1/auth/password-reset/confirm",
+                json={"token": tok_nfc, "new_password": "IntentoCrossType#2026"},
+            )
+            assert res_legacy.status_code == 400
+    finally:
+        with get_db_connection() as conn:
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    cur.execute("DELETE FROM users WHERE username = %s", (test_username,))
+
+
+def test_admin_recovery_request_deduplicates_pending():
+    payload = {
+        "first_name": "Elena",
+        "last_name": "Rivas",
+        "credential_type": "PASSWORD",
+        "notes": "Olvidé mi correo institucional",
+    }
+    try:
+        with TestClient(app) as client:
+            first = client.post("/api/v1/auth/recovery/admin-request", json=payload)
+            second = client.post("/api/v1/auth/recovery/admin-request", json=payload)
+
+            assert first.status_code == 201
+            assert second.status_code == 201
+            assert first.json()["request_uuid"] == second.json()["request_uuid"]
+
+            with get_db_connection() as conn, conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT COUNT(*)::INT AS total
+                    FROM credential_recovery_requests
+                    WHERE LOWER(requested_first_name) = 'elena'
+                      AND LOWER(requested_last_name) = 'rivas'
+                      AND status = 'PENDING'
+                    """
+                )
+                assert cur.fetchone()["total"] == 1
+    finally:
+        with get_db_connection() as conn:
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "DELETE FROM credential_recovery_requests WHERE requested_first_name = 'Elena' AND requested_last_name = 'Rivas'"
+                    )
