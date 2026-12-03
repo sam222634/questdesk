@@ -9,153 +9,313 @@ require __DIR__ . '/proxy_handler.php';
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>QuestDesk — Sistema de Gestión de Tickets</title>
+  <title>QuestDesk — Consola Operativa</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-  <div id="loginScreen" class="login-wrapper" style="display:none;">
-    <div class="login-card">
-      <h2>QuestDesk</h2>
-      <p class="subtitle">Control de Tickets, Delegación y Bitácoras Técnicas</p>
-      <div id="loginError" class="alert" role="alert"></div>
-      <div id="loginNotice" class="notice" role="status"></div>
+  <div id="loginScreen" class="auth-screen" style="display:none;">
+    <div class="card auth-card">
+      <div class="auth-head">
+        <div>
+          <h1>QuestDesk</h1>
+          <div class="mut sm">Consola operativa de tickets</div>
+        </div>
+        <select id="themeSelectAuth" class="theme-select" aria-label="Tema de la interfaz">
+          <option value="system">Sistema</option>
+          <option value="light">Claro</option>
+          <option value="dark">Oscuro</option>
+        </select>
+      </div>
 
-      <div class="tabs-bar" style="margin-bottom:0.85rem;">
-        <button type="button" class="login-tab-btn users-tab-btn active" data-login-tab="tabLoginPassword">Usuario</button>
-        <button type="button" class="login-tab-btn users-tab-btn" data-login-tab="tabLoginNfc">NFC + PIN</button>
-        <button type="button" class="login-tab-btn users-tab-btn" data-login-tab="tabLoginApiKey">API Key</button>
+      <div id="loginError" class="alert" role="alert" style="display:none;margin-top:12px;"></div>
+      <div id="loginNotice" class="alert info" role="status" style="display:none;margin-top:12px;"></div>
+
+      <div class="tabs">
+        <button type="button" class="login-tab-btn on" data-login-tab="tabLoginPassword">Usuario</button>
+        <button type="button" class="login-tab-btn" data-login-tab="tabLoginNfc">NFC + PIN</button>
+        <button type="button" class="login-tab-btn" data-login-tab="tabLoginApiKey">API Key</button>
       </div>
 
       <div id="tabLoginPassword" class="login-tab-pane">
         <form id="loginPasswordForm">
-          <label for="loginUsername">Usuario</label>
-          <input type="text" id="loginUsername" required autocomplete="username" placeholder="nombre_usuario" />
-          <label for="loginPassword">Contraseña</label>
-          <input type="password" id="loginPassword" required autocomplete="current-password" placeholder="Contraseña..." />
-          <button type="submit">Iniciar Sesión</button>
+          <div class="f">
+            <label for="loginUsername">Usuario o correo</label>
+            <input type="text" id="loginUsername" required autocomplete="username" placeholder="usuario" />
+          </div>
+          <div class="f">
+            <label for="loginPassword">Contraseña</label>
+            <input type="password" id="loginPassword" required autocomplete="current-password" placeholder="Contraseña" />
+          </div>
+          <button type="submit" class="pri" style="width:100%;">Iniciar sesión</button>
         </form>
-        <button type="button" id="btnToggleResetPanel" class="secondary" style="margin-top:0.65rem;width:100%;">Recuperar contraseña</button>
-        <div id="resetPasswordPanel" class="subcard" style="display:none;margin-top:0.75rem;">
-          <form id="formResetRequest" style="margin-bottom:0.85rem;">
-            <label for="resetIdentifier">Usuario o correo</label>
-            <input type="text" id="resetIdentifier" required placeholder="usuario o correo@empresa.local" />
-            <button type="submit" class="secondary" style="width:100%;margin-top:0.5rem;">Solicitar token por correo</button>
-          </form>
-          <form id="formResetConfirm">
-            <label for="resetToken">Token temporal</label>
-            <input type="text" id="resetToken" required placeholder="qdrst_..." />
-            <label for="resetNewPassword">Nueva contraseña (mín. 8 caracteres)</label>
-            <input type="password" id="resetNewPassword" required minlength="8" autocomplete="new-password" />
-            <button type="submit" class="btn-primary" style="width:100%;">Restablecer contraseña</button>
-          </form>
+        <div class="row" style="margin-top:12px;">
+          <button type="button" class="lnk" data-open-recovery="PASSWORD">Recuperar contraseña</button>
         </div>
       </div>
 
       <div id="tabLoginNfc" class="login-tab-pane" style="display:none;">
         <form id="loginNfcForm">
-          <label for="loginNfcToken">Token de tarjeta NFC (lector USB o Web NFC)</label>
-          <input type="password" id="loginNfcToken" required placeholder="Acerca tu tarjeta o pega el token..." />
-          <button type="button" id="btnScanWebNfc" class="secondary" style="display:none;margin-top:0.45rem;width:100%;">Leer tarjeta NFC del dispositivo</button>
-          <label for="loginNfcPin">PIN (4 a 8 dígitos)</label>
-          <input type="password" id="loginNfcPin" required pattern="[0-9]{4,8}" inputmode="numeric" maxlength="8" placeholder="PIN numérico..." />
-          <button type="submit">Acceder con NFC</button>
+          <div class="f">
+            <label for="loginNfcToken">Token de tarjeta NFC</label>
+            <input type="password" id="loginNfcToken" class="mono" required autocomplete="off" placeholder="qdnfc_..." />
+          </div>
+          <button type="button" id="btnScanWebNfc" style="display:none;width:100%;margin-bottom:12px;">Leer tarjeta con dispositivo</button>
+          <div class="f">
+            <label for="loginNfcPin">PIN numérico</label>
+            <input type="password" id="loginNfcPin" required inputmode="numeric" maxlength="8" autocomplete="off" placeholder="4 a 8 dígitos" />
+          </div>
+          <button type="submit" class="pri" style="width:100%;">Acceder con NFC</button>
         </form>
+        <div class="row" style="margin-top:12px;">
+          <button type="button" class="lnk" data-open-recovery="NFC_PIN">Recuperar PIN NFC</button>
+        </div>
       </div>
 
       <div id="tabLoginApiKey" class="login-tab-pane" style="display:none;">
         <form id="loginForm">
-          <label for="loginApiKey">Clave de Acceso Personal (API Key)</label>
-          <input type="password" id="loginApiKey" required autocomplete="current-password" placeholder="Ingresa tu credencial de usuario..." />
-          <button type="submit">Iniciar Sesión con API Key</button>
+          <div class="f">
+            <label for="loginApiKey">Clave de acceso (API Key)</label>
+            <input type="password" id="loginApiKey" class="mono" required autocomplete="off" placeholder="qd_..." />
+          </div>
+          <button type="submit" class="pri" style="width:100%;">Acceder con API Key</button>
         </form>
+        <div class="row" style="margin-top:12px;">
+          <button type="button" class="lnk" data-open-recovery="API_KEY">Recuperar API Key</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="recoveryRequestScreen" class="auth-screen" style="display:none;">
+    <div class="card auth-card">
+      <h1 id="recoveryRequestTitle">Recuperar credencial</h1>
+      <p id="recoveryRequestSubtitle" class="mut sm" style="margin:4px 0 16px;"></p>
+      <div id="recoveryRequestError" class="alert" role="alert" style="display:none;"></div>
+      <div id="recoveryRequestNotice" class="alert info" role="status" style="display:none;"></div>
+
+      <form id="formRecoveryEmail">
+        <div class="f">
+          <label for="recoveryEmailInput">Correo electrónico registrado</label>
+          <input type="email" id="recoveryEmailInput" required placeholder="nombre@empresa.local" />
+        </div>
+        <button type="submit" class="pri" style="width:100%;">Enviar enlace de verificación</button>
+      </form>
+
+      <details id="recoveryAdminDetails" class="sec">
+        <summary class="mut sm" style="cursor:pointer;">No recuerdo mi correo — solicitar asistencia al administrador</summary>
+        <form id="formRecoveryAdmin" style="margin-top:12px;">
+          <div class="grid2">
+            <div class="f">
+              <label for="recAdminFirstName">Nombre</label>
+              <input type="text" id="recAdminFirstName" required placeholder="Ej. Laura" />
+            </div>
+            <div class="f">
+              <label for="recAdminLastName">Apellido</label>
+              <input type="text" id="recAdminLastName" required placeholder="Ej. Castro" />
+            </div>
+          </div>
+          <div class="f">
+            <label for="recAdminUsername">Usuario aproximado (opcional)</label>
+            <input type="text" id="recAdminUsername" placeholder="Ej. lcastro" />
+          </div>
+          <div class="f">
+            <label for="recAdminNotes">Motivo o comentario (opcional)</label>
+            <input type="text" id="recAdminNotes" placeholder="Detalles para identificar tu cuenta" />
+          </div>
+          <button type="submit" style="width:100%;">Enviar solicitud al administrador</button>
+        </form>
+      </details>
+
+      <div class="sec">
+        <button type="button" id="btnBackToLogin" class="lnk">Volver al inicio de sesión</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="recoveryConfirmScreen" class="auth-screen" style="display:none;">
+    <div class="card auth-card">
+      <h1 id="recoveryConfirmTitle">Validar recuperación</h1>
+      <p id="recoveryValidateStatus" class="mut sm" style="margin:4px 0 16px;">Validando enlace de seguridad...</p>
+      <div id="recoveryConfirmError" class="alert" role="alert" style="display:none;"></div>
+      <div id="recoveryConfirmNotice" class="alert ok" role="status" style="display:none;"></div>
+
+      <form id="formRecoveryConfirm" style="display:none;">
+        <div id="recPwdFields" style="display:none;">
+          <div class="f">
+            <label for="recConfirmNewPassword">Nueva contraseña (mín. 8 caracteres)</label>
+            <input type="password" id="recConfirmNewPassword" minlength="8" autocomplete="new-password" />
+          </div>
+          <div class="f">
+            <label for="recConfirmRepeatPassword">Confirmar nueva contraseña</label>
+            <input type="password" id="recConfirmRepeatPassword" minlength="8" autocomplete="new-password" />
+          </div>
+        </div>
+
+        <div id="recPinFields" style="display:none;">
+          <div class="f">
+            <label for="recConfirmNewPin">Nuevo PIN numérico (4 a 8 dígitos)</label>
+            <input type="password" id="recConfirmNewPin" inputmode="numeric" maxlength="8" autocomplete="off" />
+          </div>
+          <div class="f">
+            <label for="recConfirmRepeatPin">Confirmar nuevo PIN</label>
+            <input type="password" id="recConfirmRepeatPin" inputmode="numeric" maxlength="8" autocomplete="off" />
+          </div>
+        </div>
+
+        <div id="recKeyFields" style="display:none;">
+          <div class="f">
+            <label for="recConfirmDeviceLabel">Etiqueta de dispositivo</label>
+            <input type="text" id="recConfirmDeviceLabel" value="web_recuperada" />
+          </div>
+        </div>
+
+        <button type="submit" id="btnRecoveryConfirmSubmit" class="pri" style="width:100%;">Confirmar cambio</button>
+      </form>
+
+      <div id="recConfirmApiKeyBox" class="alert info" style="display:none;margin-top:12px;">
+        <div class="sm" style="margin-bottom:6px;">Tu nueva API Key (cópiala ahora, no volverá a mostrarse):</div>
+        <div id="recConfirmApiKeyValue" class="mono" style="word-break:break-all;font-weight:600;"></div>
+        <button type="button" id="btnCopyRecoveredKey" style="margin-top:8px;">Copiar clave</button>
+      </div>
+
+      <div class="sec">
+        <button type="button" id="btnReturnToLoginAfterRecovery" class="lnk">Ir a iniciar sesión</button>
       </div>
     </div>
   </div>
 
   <div id="appScreen" style="display:none;">
-    <header class="topbar">
-      <div class="brand-block">
-        <h1>QuestDesk</h1>
-        <span class="subtitle">Consola de Operaciones y Bitácoras</span>
+    <header class="top">
+      <button type="button" id="btnBrandHome" class="brand-btn" title="Ir al Resumen">QuestDesk</button>
+      <nav class="top-nav" aria-label="Navegación principal">
+        <button type="button" data-nav-view="summary" class="on">Resumen</button>
+        <button type="button" data-nav-view="tickets">Tickets</button>
+        <button type="button" id="btnNavUsersTop" data-nav-view="users" style="display:none;">Usuarios</button>
+      </nav>
+      <span class="sp"></span>
+      <button type="button" id="btnOpenNewTicket" class="pri" style="display:none;">+ Nuevo ticket</button>
+      <select id="themeSelectTop" class="theme-select theme-select-top" aria-label="Tema de la interfaz">
+        <option value="system">Sistema</option>
+        <option value="light">Claro</option>
+        <option value="dark">Oscuro</option>
+      </select>
+      <div class="user-chip">
+        <span id="userDisplayName" class="user-chip-name"></span>
+        <span id="userRoleBadge" class="badge"></span>
       </div>
-      <div class="user-bar">
-        <div class="user-info">
-          <span id="userDisplayName" class="user-name"></span>
-          <span id="userRoleBadge" class="badge"></span>
-        </div>
-        <button type="button" id="btnOpenNewTicket" class="btn-primary">Nuevo Ticket</button>
-        <button type="button" id="btnOpenUsersAdmin" class="secondary" style="display:none;">Usuarios y Llaves</button>
-        <button type="button" id="btnOpenChangePassword" class="secondary">Contraseña</button>
-        <button type="button" id="btnLogout" class="secondary">Cerrar Sesión</button>
-      </div>
+      <button type="button" id="btnUserMenu" class="burger-btn" aria-label="Menú de cuenta" aria-expanded="false">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+      </button>
     </header>
 
-    <div id="errorBox" class="alert" role="alert"></div>
-    <div id="noticeBox" class="notice" role="status"></div>
+    <aside id="userMenuDrawer" class="card user-drawer" style="display:none;" aria-label="Menú de usuario">
+      <div>
+        <div id="drawerDisplayName" style="font-weight:600;"></div>
+        <div class="mut sm"><span id="drawerUsername"></span> · <span id="drawerRole"></span></div>
+        <div id="drawerEmail" class="mut sm" style="margin-top:4px;word-break:break-word;"></div>
+      </div>
 
-    <section class="kpi-strip">
-      <div class="kpi-card">
-        <span class="kpi-label">Pendientes / Nuevos</span>
-        <strong id="kpiNew" class="kpi-value">0</strong>
+      <div class="drawer-nav sec">
+        <button type="button" data-nav-view="summary" class="on">Resumen</button>
+        <button type="button" data-nav-view="tickets">Tickets</button>
+        <button type="button" id="btnNavUsersDrawer" data-nav-view="users" style="display:none;">Usuarios</button>
       </div>
-      <div class="kpi-card">
-        <span class="kpi-label">En Progreso (Foco)</span>
-        <strong id="kpiInProgress" class="kpi-value">0</strong>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Bloqueados</span>
-        <strong id="kpiBlocked" class="kpi-value">0</strong>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Prioridad Alta / Crítica</span>
-        <strong id="kpiHighPrio" class="kpi-value kpi-critical">0</strong>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Resueltos / Cerrados</span>
-        <strong id="kpiResolved" class="kpi-value">0</strong>
-      </div>
-      <div class="kpi-card">
-        <span class="kpi-label">Tiempo / Esfuerzo Total</span>
-        <strong id="kpiEffort" class="kpi-value">0m / 0 pts</strong>
-      </div>
-    </section>
 
-    <section class="toolbar card">
-      <div class="filters-row">
-        <div class="filter-item">
-          <label for="filterSearch">Buscar por código o título</label>
-          <input type="text" id="filterSearch" placeholder="Ej. INF-0001 o firewall..." />
+      <div class="sec">
+        <label for="themeSelectDrawer">Tema de pantalla</label>
+        <select id="themeSelectDrawer">
+          <option value="system">Sistema</option>
+          <option value="light">Claro</option>
+          <option value="dark">Oscuro</option>
+        </select>
+      </div>
+
+      <div class="sec stack" style="gap:8px;">
+        <button type="button" id="btnOpenChangePassword" style="width:100%;">Cambiar contraseña</button>
+        <button type="button" id="btnLogout" class="dng" style="width:100%;">Cerrar sesión</button>
+      </div>
+    </aside>
+
+    <main class="app-main">
+      <div id="errorBox" class="alert" role="alert" style="display:none;margin:0;"></div>
+
+      <section id="viewSummary" class="stack">
+        <div class="row">
+          <div>
+            <h1>Resumen operativo</h1>
+            <div class="mut sm">Haz clic en cualquier indicador o barra para abrir los tickets filtrados</div>
+          </div>
         </div>
-        <div class="filter-item">
-          <label for="filterQueue">Cola / Área</label>
-          <select id="filterQueue">
-            <option value="">Todas las áreas</option>
-          </select>
+
+        <div class="kpis">
+          <button type="button" class="kpi-card clickable" data-kpi-filter="new">
+            <span class="mut sm">Nuevos / Asignados</span>
+            <b id="kpiNew">0</b>
+          </button>
+          <button type="button" class="kpi-card clickable" data-kpi-filter="in_progress">
+            <span class="mut sm">En progreso</span>
+            <b id="kpiInProgress">0</b>
+          </button>
+          <button type="button" class="kpi-card clickable" data-kpi-filter="blocked">
+            <span class="mut sm">Bloqueados</span>
+            <b id="kpiBlocked">0</b>
+          </button>
+          <button type="button" class="kpi-card clickable" data-kpi-filter="high_prio">
+            <span class="mut sm">Alta prioridad</span>
+            <b id="kpiHighPrio">0</b>
+          </button>
+          <button type="button" class="kpi-card clickable" data-kpi-filter="resolved">
+            <span class="mut sm">Resueltos / Cerrados</span>
+            <b id="kpiResolved">0</b>
+          </button>
+          <div class="kpi-card">
+            <span class="mut sm">Esfuerzo acumulado</span>
+            <b id="kpiEffort" style="font-size:18px;">0m / 0 pts</b>
+          </div>
         </div>
-        <div class="filter-item">
-          <label for="filterStatus">Estado</label>
-          <select id="filterStatus">
-            <option value="">Todos los activos</option>
-          </select>
+
+        <div class="card pad">
+          <h2 style="margin-bottom:12px;">Distribución por área</h2>
+          <div id="queueDistribution" class="stack" style="gap:4px;"></div>
         </div>
-        <div class="filter-item filter-check">
-          <label class="toggle-label">
+      </section>
+
+      <section id="viewTickets" class="stack" style="display:none;">
+        <div class="row">
+          <div>
+            <h1>Tickets</h1>
+            <div id="ticketsCount" class="mut sm">0 registros</div>
+          </div>
+        </div>
+
+        <div class="card filters">
+          <div>
+            <label for="filterSearch">Buscar por código, título o responsable</label>
+            <input type="text" id="filterSearch" placeholder="DEV-0001, fallo, nombre..." />
+          </div>
+          <div>
+            <label for="filterStatus">Estado</label>
+            <select id="filterStatus"></select>
+          </div>
+          <div>
+            <label for="filterPriority">Prioridad</label>
+            <select id="filterPriority">
+              <option value="">Todas las prioridades</option>
+              <option value="HIGH_OR_CRITICAL">Alta y Crítica</option>
+            </select>
+          </div>
+          <div>
+            <label for="filterQueue">Área</label>
+            <select id="filterQueue"></select>
+          </div>
+          <label class="check-inline">
             <input type="checkbox" id="showClosed" />
-            Incluir resueltos y cerrados
+            <span>Incluir resueltos y cerrados</span>
           </label>
         </div>
-      </div>
-      <div id="queueDistribution" class="queue-dist"></div>
-    </section>
 
-    <main class="workspace-grid">
-      <section class="card table-panel">
-        <div class="panel-header">
-          <h3>Bandeja de Tickets Autorizados</h3>
-          <span id="ticketsCount" class="subtitle">0 registros</span>
-        </div>
-        <div class="table-scroll">
-          <table class="tickets-table">
+        <div class="card tw">
+          <table>
             <thead>
               <tr>
                 <th>Código</th>
@@ -164,274 +324,204 @@ require __DIR__ . '/proxy_handler.php';
                 <th>Prioridad</th>
                 <th>Estado</th>
                 <th>Responsable</th>
-                <th>Esfuerzo</th>
+                <th>Puntos</th>
                 <th>Tiempo</th>
               </tr>
             </thead>
-            <tbody id="ticketsTableBody">
-              <tr><td colspan="8" class="subtitle">Cargando...</td></tr>
-            </tbody>
+            <tbody id="ticketsTableBody"></tbody>
           </table>
         </div>
       </section>
 
-      <section class="card inspector-panel" id="inspectorPanel">
-        <div id="inspectorEmpty" class="inspector-empty">
-          Selecciona un ticket de la tabla para abrir su expediente, delegarlo o editar su bitácora Markdown.
+      <section id="viewTicketDetail" class="stack" style="display:none;">
+        <div class="row">
+          <button type="button" id="btnBackToTickets">← Tickets</button>
+          <span id="detailCode" class="mono mut"></span>
+          <span id="detailStatusBadge" class="badge"></span>
+          <span id="detailPrioBadge" class="badge"></span>
         </div>
 
-        <div id="inspectorContent" style="display:none;">
-          <div class="inspector-header">
+        <div id="readOnlyNotice" class="alert info" style="display:none;margin:0;">
+          Modo solo lectura: este ticket ya no está asignado a ti o se encuentra cerrado.
+        </div>
+
+        <div class="detail-grid">
+          <div class="stack">
+            <div class="card pad">
+              <h1 id="detailTitle"></h1>
+              <div id="detailMetaBar" class="mut sm" style="margin-top:6px;"></div>
+            </div>
+
+            <div class="card pad">
+              <h2 style="margin-bottom:12px;">Bitácora técnica</h2>
+              <div id="bitacoraSections" class="stack"></div>
+            </div>
+
+            <div class="card pad">
+              <h2 style="margin-bottom:12px;">Registro de tiempos</h2>
+              <div id="workLogsContainer"></div>
+              <form id="formAddWorkLog" class="sec">
+                <div class="f">
+                  <label for="workLogNotes">Nueva nota de tiempo trabajado</label>
+                  <input type="text" id="workLogNotes" required placeholder="Ej. Revisión de logs y pruebas" />
+                </div>
+                <button type="submit">Registrar sesión rápida (15m)</button>
+              </form>
+            </div>
+
+            <div class="card pad">
+              <h2 style="margin-bottom:12px;">Historial de auditoría</h2>
+              <div id="auditLogsContainer"></div>
+            </div>
+          </div>
+
+          <aside class="card pad stack">
             <div>
-              <span id="detailCode" class="code"></span>
-              <span id="detailStatusBadge" class="badge"></span>
-              <span id="detailPrioBadge" class="badge"></span>
-              <h3 id="detailTitle" class="detail-title"></h3>
+              <h2 style="margin-bottom:8px;">Acciones rápidas</h2>
+              <div id="quickStatusActions" class="row"></div>
             </div>
-            <div class="quick-status-actions" id="quickStatusActions"></div>
-          </div>
 
-          <div class="detail-meta-bar" id="detailMetaBar"></div>
-          <div class="notice" id="readOnlyNotice" role="status" style="display:none;">
-            Solo lectura: este ticket está asignado a otro usuario. Únicamente su responsable puede modificarlo.
-          </div>
+            <form id="formChangeStatus" class="sec">
+              <div class="f">
+                <label for="manageStatusSelect">Cambiar estado</label>
+                <select id="manageStatusSelect"></select>
+              </div>
+              <div class="f">
+                <label for="manageStatusNotes">Nota de transición (opcional)</label>
+                <input type="text" id="manageStatusNotes" placeholder="Motivo del cambio" />
+              </div>
+              <button type="submit" class="pri" style="width:100%;">Aplicar estado</button>
+            </form>
 
-          <div class="tabs-bar">
-            <button type="button" class="tab-btn active" data-tab="tabBitacora">Bitácora Markdown (.md)</button>
-            <button type="button" class="tab-btn" data-tab="tabManage">Estado, Delegación y Tiempo</button>
-            <button type="button" class="tab-btn" data-tab="tabAudit">Trazabilidad y Auditoría</button>
-          </div>
+            <form id="formDelegateTicket" class="sec">
+              <div class="f">
+                <label for="delegateUserSelect">Asignar / delegar a</label>
+                <select id="delegateUserSelect"></select>
+              </div>
+              <div class="f">
+                <label for="delegateNotes">Instrucciones de delegación</label>
+                <input type="text" id="delegateNotes" required placeholder="Contexto para quien recibe" />
+              </div>
+              <button type="submit" style="width:100%;">Delegar ticket</button>
+              <button type="button" id="btnReturnDelegator" style="display:none;width:100%;margin-top:8px;"></button>
+            </form>
+          </aside>
+        </div>
+      </section>
 
-          <div id="tabBitacora" class="tab-pane active">
-            <div class="md-toolbar">
-              <span id="bitacoraPathLabel" class="code-path"></span>
+      <section id="viewUsers" class="stack" style="display:none;">
+        <div>
+          <h1>Usuarios y credenciales</h1>
+          <div class="mut sm">Gestión de cuentas, llaves de acceso, tarjetas NFC y solicitudes</div>
+        </div>
+
+        <div id="usersAdminError" class="alert" role="alert" style="display:none;margin:0;"></div>
+        <div id="usersGeneratedKeyBox" class="alert info" style="display:none;margin:0;">
+          <div id="usersGeneratedKeyText" class="mono" style="word-break:break-all;"></div>
+          <button type="button" id="btnCopyGeneratedSecret" style="margin-top:8px;">Copiar valor generado</button>
+        </div>
+
+        <div class="tabs" style="margin:0;">
+          <button type="button" class="users-tab-btn on" data-users-tab="tabUsersList">Directorio de usuarios</button>
+          <button type="button" class="users-tab-btn" data-users-tab="tabUsersDeletions">Solicitudes de baja</button>
+          <button type="button" id="btnTabUsersRecovery" class="users-tab-btn" data-users-tab="tabUsersRecovery" style="display:none;">Solicitudes de recuperación</button>
+        </div>
+
+        <div id="tabUsersList" class="users-tab-pane stack">
+          <form id="formUserCreateEdit" class="card pad">
+            <input type="hidden" id="editUserUuid" />
+            <div class="row" style="margin-bottom:12px;">
+              <h2 id="userFormTitle">Nuevo usuario</h2>
+              <span class="sp"></span>
+              <button type="button" id="btnResetUserForm">Limpiar formulario</button>
             </div>
-            <div id="bitacoraSections"></div>
-          </div>
-
-          <div id="tabManage" class="tab-pane" style="display:none;">
-            <div class="manage-grid">
-              <form id="formChangeStatus" class="subcard">
-                <h4>Cambiar Estado del Ticket</h4>
-                <label for="manageStatusSelect">Nuevo Estado</label>
-                <select id="manageStatusSelect" required></select>
-                <label for="manageStatusNotes">Nota de transición</label>
-                <input type="text" id="manageStatusNotes" placeholder="Motivo o avance..." />
-                <button type="submit">Actualizar Estado</button>
-              </form>
-
-              <form id="formDelegateTicket" class="subcard">
-                <h4>Delegar / Reasignar Ticket</h4>
-                <label for="delegateUserSelect">Asignar a (Subordinado / Usuario)</label>
-                <select id="delegateUserSelect" required></select>
-                <label for="delegateNotes">Motivo de delegación</label>
-                <input type="text" id="delegateNotes" placeholder="Ej. Corresponde a especialidad de redes..." />
-                <button type="submit">Delegar Ticket</button>
-              </form>
-
-              <form id="formAddWorkLog" class="subcard">
-                <h4>Registrar Sesión de Trabajo</h4>
-                <label for="workLogNotes">Actividad realizada</label>
-                <input type="text" id="workLogNotes" required placeholder="Descripción breve del bloque trabajado..." />
-                <button type="submit">Registrar Sesión</button>
-              </form>
+            <div class="grid2">
+              <div class="f">
+                <label for="userFirstName">Nombre</label>
+                <input type="text" id="userFirstName" required placeholder="Ej. Carlos" />
+              </div>
+              <div class="f">
+                <label for="userLastName">Apellido</label>
+                <input type="text" id="userLastName" required placeholder="Ej. Pérez" />
+              </div>
+              <div class="f">
+                <label for="userUsername">Usuario (slug único)</label>
+                <input type="text" id="userUsername" required placeholder="ej. carlos_perez" />
+              </div>
+              <div class="f">
+                <label for="userEmail">Correo electrónico</label>
+                <input type="email" id="userEmail" placeholder="carlos@empresa.local" />
+              </div>
+              <div class="f">
+                <label for="userRole">Rol operativo</label>
+                <select id="userRole">
+                  <option value="AGENT">AGENT</option>
+                  <option value="SUPERVISOR">SUPERVISOR</option>
+                  <option value="ADMIN">ADMIN</option>
+                </select>
+              </div>
+              <div class="f">
+                <label for="userManagerUuid">Supervisor directo</label>
+                <select id="userManagerUuid"></select>
+              </div>
+              <div class="f" id="userDeviceLabelWrap">
+                <label for="userDeviceLabel">Etiqueta de llave inicial</label>
+                <input type="text" id="userDeviceLabel" value="pc_principal" />
+              </div>
+              <div class="f" id="userCanManageWrap" style="display:flex;align-items:flex-end;">
+                <label class="check-inline">
+                  <input type="checkbox" id="userCanManage" />
+                  <span>Puede gestionar usuarios no-ADMIN</span>
+                </label>
+              </div>
             </div>
-          </div>
+            <button type="submit" class="pri">Guardar usuario</button>
+          </form>
 
-          <div id="tabAudit" class="tab-pane" style="display:none;">
-            <h4>Sesiones de Tiempo Registradas</h4>
-            <div id="workLogsContainer" class="logs-list"></div>
-
-            <h4>Historial Inmutable de Auditoría</h4>
-            <div id="auditLogsContainer" class="logs-list"></div>
+          <div class="card tw">
+            <div class="row sm" style="padding:10px 16px;border-bottom:1px solid var(--line);">
+              <span class="mut">Tipo de credencial para botón "Enlace":</span>
+              <select id="directoryResetType" style="width:auto;height:30px;font-size:12.5px;">
+                <option value="PASSWORD">Contraseña</option>
+                <option value="NFC_PIN">PIN NFC</option>
+                <option value="API_KEY">API Key</option>
+              </select>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Usuario</th>
+                  <th>Nombre completo</th>
+                  <th>Rol</th>
+                  <th>Supervisor</th>
+                  <th>Llaves</th>
+                  <th>Estado</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="usersAdminTableBody"></tbody>
+            </table>
           </div>
+        </div>
+
+        <div id="tabUsersDeletions" class="users-tab-pane card pad" style="display:none;">
+          <h2 style="margin-bottom:12px;">Solicitudes de baja de cuentas</h2>
+          <div id="deletionRequestsList"></div>
+        </div>
+
+        <div id="tabUsersRecovery" class="users-tab-pane card pad" style="display:none;">
+          <h2 style="margin-bottom:12px;">Solicitudes de recuperación sin correo</h2>
+          <div id="recoveryRequestsList"></div>
         </div>
       </section>
     </main>
   </div>
 
-  <div id="modalNewTicket" class="modal-backdrop" style="display:none;">
-    <div class="modal-card">
-      <div class="panel-header">
-        <h3>Crear Nuevo Ticket</h3>
-        <button type="button" id="btnCloseNewTicket" class="secondary">Cerrar</button>
-      </div>
-      <form id="ticketForm">
-        <label for="title">Título</label>
-        <input type="text" id="title" required maxlength="255" placeholder="Ej. Configurar respaldo de base de datos" />
+<?php require __DIR__ . '/modals.php'; ?>
 
-        <label for="description">Descripción inicial</label>
-        <textarea id="description" rows="4" required placeholder="Contexto técnico o requerimiento..."></textarea>
+  <div id="noticeBox" class="toast sm" role="status" style="display:none;"></div>
 
-        <div class="form-row-2">
-          <div>
-            <label for="queue_slug">Cola / Área</label>
-            <select id="queue_slug"></select>
-          </div>
-          <div>
-            <label for="priority_name">Prioridad</label>
-            <select id="priority_name"></select>
-          </div>
-        </div>
-
-        <div class="form-row-2">
-          <div>
-            <label for="estimated_points">Esfuerzo estimado (1 a 10 pts)</label>
-            <input type="number" id="estimated_points" min="1" max="10" value="2" />
-          </div>
-          <div>
-            <label for="newTicketAssignee" id="newTicketAssigneeLabel">Responsable</label>
-            <select id="newTicketAssignee"></select>
-          </div>
-        </div>
-
-        <button type="submit">Crear Ticket e Inicializar Bitácora .md</button>
-      </form>
-    </div>
-  </div>
-
-  <div id="modalUsersAdmin" class="modal-backdrop" style="display:none;">
-    <div class="modal-card modal-card-wide">
-      <div class="card-header-row">
-        <h3>Administración de Usuarios y Credenciales</h3>
-        <button type="button" id="btnCloseUsersAdmin" class="secondary">Cerrar</button>
-      </div>
-
-      <div id="usersAdminError" class="alert" role="alert"></div>
-      <div id="usersGeneratedKeyBox" class="notice" role="status"></div>
-
-      <div class="tabs-bar">
-        <button type="button" class="users-tab-btn active" data-users-tab="tabUsersList">Usuarios y Llaves</button>
-        <button type="button" class="users-tab-btn" data-users-tab="tabDeletionRequests">Solicitudes de Baja</button>
-      </div>
-
-      <div id="tabUsersList" class="users-tab-pane">
-        <form id="formUserCreateEdit" class="subcard" style="margin-bottom:1rem;">
-          <h4 id="userFormTitle">Nuevo Usuario</h4>
-          <input type="hidden" id="editUserUuid" />
-          <div class="form-row-2">
-            <div>
-              <label for="userUsername">Usuario (username)</label>
-              <input type="text" id="userUsername" required minlength="3" maxlength="50" placeholder="ej. soporte_01" />
-            </div>
-            <div>
-              <label for="userDisplayName">Nombre visible</label>
-              <input type="text" id="userDisplayName" required minlength="2" maxlength="100" placeholder="Nombre completo" />
-            </div>
-          </div>
-          <div class="form-row-2">
-            <div>
-              <label for="userEmail">Correo electrónico (opcional)</label>
-              <input type="email" id="userEmail" maxlength="255" placeholder="usuario@empresa.local" />
-            </div>
-            <div>
-              <label for="userRole">Rol</label>
-              <select id="userRole">
-                <option value="AGENT">AGENT</option>
-                <option value="SUPERVISOR">SUPERVISOR</option>
-                <option value="ADMIN">ADMIN</option>
-              </select>
-            </div>
-          </div>
-          <div class="form-row-2">
-            <div>
-              <label for="userManagerUuid">Supervisor directo</label>
-              <select id="userManagerUuid">
-                <option value="">Sin supervisor</option>
-              </select>
-            </div>
-            <div id="userDeviceLabelWrap">
-              <label for="userDeviceLabel">Etiqueta de llave inicial</label>
-              <input type="text" id="userDeviceLabel" value="pc_principal" maxlength="50" />
-            </div>
-          </div>
-          <div class="form-row-2" style="align-items:center;">
-            <label class="toggle-closed" id="userCanManageWrap">
-              <input type="checkbox" id="userCanManage" />
-              Permitir gestionar usuarios (sin borrar)
-            </label>
-            <div style="display:flex;gap:0.5rem;justify-content:flex-end;">
-              <button type="button" id="btnResetUserForm" class="secondary">Limpiar</button>
-              <button type="submit" class="btn-primary" id="btnSubmitUserForm">Guardar Usuario</button>
-            </div>
-          </div>
-        </form>
-
-        <div class="table-wrap" style="max-height:240px;overflow-y:auto;">
-          <table>
-            <thead>
-              <tr>
-                <th>Usuario</th>
-                <th>Nombre</th>
-                <th>Rol</th>
-                <th>Supervisor</th>
-                <th>Llaves</th>
-                <th>Estado</th>
-                <th>Acciones</th>
-              </tr>
-            </thead>
-            <tbody id="usersAdminTableBody"></tbody>
-          </table>
-        </div>
-
-        <div id="userKeysPanel" class="subcard" style="display:none;margin-top:1rem;">
-          <div class="card-header-row">
-            <h4 id="userKeysTitle">Credenciales del usuario</h4>
-            <button type="button" id="btnCloseKeysPanel" class="secondary">Ocultar</button>
-          </div>
-          <form id="formCreateApiKey" class="form-row-2" style="align-items:end;margin-bottom:0.75rem;">
-            <div>
-              <label for="newKeyDeviceLabel">Etiqueta de dispositivo</label>
-              <input type="text" id="newKeyDeviceLabel" required maxlength="50" placeholder="ej. laptop_soporte" />
-            </div>
-            <button type="submit" class="btn-primary">Generar Nueva API Key</button>
-          </form>
-          <div id="userKeysList" class="logs-list"></div>
-        </div>
-
-        <div id="userNfcPanel" class="subcard" style="display:none;margin-top:1rem;">
-          <div class="card-header-row">
-            <h4 id="userNfcTitle">Tarjetas NFC del usuario</h4>
-            <button type="button" id="btnCloseNfcPanel" class="secondary">Ocultar</button>
-          </div>
-          <form id="formCreateNfcCard" class="form-row-2" style="align-items:end;margin-bottom:0.75rem;">
-            <div>
-              <label for="newNfcCardLabel">Etiqueta de tarjeta</label>
-              <input type="text" id="newNfcCardLabel" required maxlength="50" value="tarjeta_principal" />
-            </div>
-            <div>
-              <label for="newNfcCardPin">PIN (4 a 8 dígitos)</label>
-              <input type="password" id="newNfcCardPin" required pattern="[0-9]{4,8}" inputmode="numeric" maxlength="8" placeholder="Ej. 4829" />
-            </div>
-            <button type="submit" class="btn-primary">Emitir Tarjeta NFC</button>
-          </form>
-          <div id="userNfcList" class="logs-list"></div>
-        </div>
-      </div>
-
-      <div id="tabDeletionRequests" class="users-tab-pane" style="display:none;">
-        <div id="deletionRequestsList" class="logs-list"></div>
-      </div>
-    </div>
-  </div>
-
-  <div id="modalChangePassword" class="modal-backdrop" style="display:none;">
-    <div class="modal-card">
-      <div class="card-header-row">
-        <h3>Definir / Cambiar Contraseña</h3>
-        <button type="button" id="btnCloseChangePassword" class="secondary">Cancelar</button>
-      </div>
-      <div id="changePasswordError" class="alert" role="alert"></div>
-      <form id="formChangePassword">
-        <label for="currentPasswordInput">Contraseña actual (deja vacío si es tu primera contraseña)</label>
-        <input type="password" id="currentPasswordInput" autocomplete="current-password" />
-        <label for="newPasswordInput">Nueva contraseña (mínimo 8 caracteres)</label>
-        <input type="password" id="newPasswordInput" required minlength="8" autocomplete="new-password" />
-        <button type="submit" class="btn-primary">Guardar Contraseña</button>
-      </form>
-    </div>
-  </div>
-
+  <script src="/theme_ui.js"></script>
   <script src="/app.js"></script>
   <script src="/auth_ui.js"></script>
   <script src="/users_admin.js"></script>

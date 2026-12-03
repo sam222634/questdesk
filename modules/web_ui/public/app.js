@@ -2,134 +2,67 @@ let currentUser = null;
 let catalogs = { queues: [], statuses: [], priorities: [], users: [] };
 let allTickets = [];
 let selectedTicketCode = null;
+let lastTicketDetail = null;
+let currentBitacoraSections = [];
 let idleTimeoutMs = 15 * 60 * 1000;
 let idleTimerId = null;
 let lastActivityResetMs = 0;
-
-function escapeHtml(str) {
-  return String(str ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function showError(msg, targetId = 'errorBox') {
-  const box = document.getElementById(targetId);
-  if (!box) return;
-  if (!msg) {
-    box.style.display = 'none';
-    box.textContent = '';
-    return;
-  }
-  box.textContent = msg;
-  box.style.display = 'block';
-}
-
-function showNotice(msg) {
-  const box = document.getElementById('noticeBox');
-  if (!msg) {
-    box.style.display = 'none';
-    box.textContent = '';
-    return;
-  }
-  box.textContent = msg;
-  box.style.display = 'block';
-  setTimeout(() => {
-    box.style.display = 'none';
-  }, 3500);
-}
-
-function renderMarkdownPreview(md) {
-  const lines = String(md ?? '').split('\n');
-  let html = '';
-  let inCode = false;
-  let inFrontmatter = false;
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (i === 0 && line.trim() === '---') {
-      inFrontmatter = true;
-      html += '<pre class="frontmatter">';
-      continue;
-    }
-    if (inFrontmatter) {
-      if (line.trim() === '---') {
-        inFrontmatter = false;
-        html += '</pre>';
-      } else {
-        html += escapeHtml(line) + '\n';
-      }
-      continue;
-    }
-    if (line.trim().startsWith('```')) {
-      inCode = !inCode;
-      html += inCode ? '<pre><code>' : '</code></pre>';
-      continue;
-    }
-    if (inCode) {
-      html += escapeHtml(line) + '\n';
-      continue;
-    }
-    if (line.startsWith('# ')) {
-      html += `<h1>${escapeHtml(line.slice(2))}</h1>`;
-    } else if (line.startsWith('## ')) {
-      html += `<h2>${escapeHtml(line.slice(3))}</h2>`;
-    } else if (line.startsWith('### ')) {
-      html += `<h3>${escapeHtml(line.slice(4))}</h3>`;
-    } else if (line.startsWith('- [x] ') || line.startsWith('- [X] ')) {
-      html += `<div><input type="checkbox" checked disabled style="width:auto;margin-right:0.4rem;">${escapeHtml(line.slice(6))}</div>`;
-    } else if (line.startsWith('- [ ] ')) {
-      html += `<div><input type="checkbox" disabled style="width:auto;margin-right:0.4rem;">${escapeHtml(line.slice(6))}</div>`;
-    } else if (line.startsWith('- ')) {
-      html += `<div>&bull; ${escapeHtml(line.slice(2))}</div>`;
-    } else if (line.trim() === '') {
-      html += '<br/>';
-    } else {
-      html += `<p style="margin:0.25rem 0;">${escapeHtml(line)}</p>`;
-    }
-  }
-  if (inCode) html += '</code></pre>';
-  return html;
-}
 
 function clearClientState() {
   currentUser = null;
   catalogs = { queues: [], statuses: [], priorities: [], users: [] };
   allTickets = [];
   selectedTicketCode = null;
+  lastTicketDetail = null;
+  currentBitacoraSections = [];
   lastActivityResetMs = 0;
 
-  const clearIds = [
+  [
     'ticketsTableBody',
     'bitacoraSections',
     'workLogsContainer',
     'auditLogsContainer',
     'quickStatusActions',
     'queueDistribution',
-  ];
-  clearIds.forEach(id => {
+    'usersAdminTableBody',
+    'deletionRequestsList',
+    'recoveryRequestsList',
+  ].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.innerHTML = '';
   });
 
-  const inspectorContent = document.getElementById('inspectorContent');
-  const inspectorEmpty = document.getElementById('inspectorEmpty');
-  if (inspectorContent) inspectorContent.style.display = 'none';
-  if (inspectorEmpty) inspectorEmpty.style.display = 'block';
-
-  ['ticketForm', 'formChangeStatus', 'formDelegateTicket', 'formAddWorkLog', 'loginForm', 'loginPasswordForm', 'loginNfcForm', 'formResetRequest', 'formResetConfirm', 'formChangePassword'].forEach(id => {
-    const form = document.getElementById(id);
-    if (form) form.reset();
+  [
+    'ticketForm',
+    'formChangeStatus',
+    'formDelegateTicket',
+    'formAddWorkLog',
+    'loginForm',
+    'loginPasswordForm',
+    'loginNfcForm',
+    'formChangePassword',
+    'formEditBitacora',
+  ].forEach(id => {
+    document.getElementById(id)?.reset();
   });
 
-  const modalUsers = document.getElementById('modalUsersAdmin');
-  if (modalUsers) modalUsers.style.display = 'none';
-  const modalPass = document.getElementById('modalChangePassword');
-  if (modalPass) modalPass.style.display = 'none';
-  const btnUsers = document.getElementById('btnOpenUsersAdmin');
-  if (btnUsers) btnUsers.style.display = 'none';
+  [
+    'modalNewTicket',
+    'modalChangePassword',
+    'modalEditBitacora',
+    'modalUserKeys',
+    'modalUserNfc',
+  ].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = 'none';
+  });
+
+  ['btnNavUsersTop', 'btnNavUsersDrawer', 'btnOpenNewTicket'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = 'none';
+  });
+
+  if (typeof closeUserMenu === 'function') closeUserMenu();
 
   try {
     sessionStorage.clear();
@@ -167,6 +100,19 @@ async function handleExpiredSession() {
   await checkSession(true);
 }
 
+function populateUserIdentityUi(user) {
+  document.getElementById('userDisplayName').textContent = user.display_name || user.username;
+  document.getElementById('userRoleBadge').textContent = user.role;
+  document.getElementById('drawerDisplayName').textContent = user.display_name || user.username;
+  document.getElementById('drawerUsername').textContent = `@${user.username}`;
+  document.getElementById('drawerRole').textContent = user.role;
+  document.getElementById('drawerEmail').textContent = user.email || 'Sin correo registrado';
+
+  const canManage = user.role === 'ADMIN' || user.can_manage_users === true;
+  document.getElementById('btnNavUsersTop').style.display = canManage ? '' : 'none';
+  document.getElementById('btnNavUsersDrawer').style.display = canManage ? '' : 'none';
+}
+
 async function checkSession(expiredNotice = false) {
   const res = await fetch('/?auth=status');
   const data = await res.json().catch(() => ({ authenticated: false }));
@@ -177,26 +123,34 @@ async function checkSession(expiredNotice = false) {
   if (data.authenticated && data.user) {
     currentUser = data.user;
     document.getElementById('loginScreen').style.display = 'none';
+    document.getElementById('recoveryRequestScreen').style.display = 'none';
+    document.getElementById('recoveryConfirmScreen').style.display = 'none';
     document.getElementById('appScreen').style.display = 'block';
-    document.getElementById('userDisplayName').textContent = `${currentUser.display_name} (${currentUser.username})`;
-    document.getElementById('userRoleBadge').textContent = currentUser.role;
-    const btnUsers = document.getElementById('btnOpenUsersAdmin');
-    if (btnUsers) {
-      const canManage = currentUser.role === 'ADMIN' || currentUser.can_manage_users === true;
-      btnUsers.style.display = canManage ? '' : 'none';
-    }
+
+    populateUserIdentityUi(currentUser);
     lastActivityResetMs = Date.now();
     resetIdleTimer();
+    showAppView('summary');
     await loadCatalogs();
     await loadTickets();
-  } else {
-    stopIdleTimer();
-    clearClientState();
-    document.getElementById('appScreen').style.display = 'none';
-    document.getElementById('loginScreen').style.display = 'flex';
-    if (data.expired || expiredNotice) {
-      showError('Tu sesión se cerró automáticamente por inactividad.', 'loginError');
-    }
+    return;
+  }
+
+  stopIdleTimer();
+  clearClientState();
+  document.getElementById('appScreen').style.display = 'none';
+
+  const recoverToken = typeof getRecoverTokenFromUrl === 'function' ? getRecoverTokenFromUrl() : '';
+  if (recoverToken && typeof initRecoveryConfirmView === 'function') {
+    await initRecoveryConfirmView(recoverToken);
+    return;
+  }
+
+  document.getElementById('recoveryRequestScreen').style.display = 'none';
+  document.getElementById('recoveryConfirmScreen').style.display = 'none';
+  document.getElementById('loginScreen').style.display = 'grid';
+  if (data.expired || expiredNotice) {
+    showError('Tu sesión se cerró por inactividad.', 'loginError');
   }
 }
 
@@ -204,7 +158,7 @@ async function handleLogout(fromIdle = false) {
   stopIdleTimer();
   await fetch('/?auth=logout', {
     method: 'POST',
-    headers: { 'X-Requested-With': 'fetch' }
+    headers: { 'X-Requested-With': 'fetch' },
   }).catch((err) => {
     console.warn('No se pudo notificar el cierre de sesión al servidor:', err);
   });
@@ -223,15 +177,29 @@ async function loadCatalogs() {
 
   const filterQueue = document.getElementById('filterQueue');
   const newQueue = document.getElementById('queue_slug');
-  filterQueue.innerHTML = '<option value="">Todas las áreas</option>' +
-    catalogs.queues.map(q => `<option value="${escapeHtml(q.slug)}">${escapeHtml(q.name)} (${escapeHtml(q.prefix)})</option>`).join('');
-  newQueue.innerHTML = catalogs.queues.map(q => `<option value="${escapeHtml(q.slug)}">${escapeHtml(q.name)} (${escapeHtml(q.prefix)})</option>`).join('');
+  const queueOptions = catalogs.queues.map(q =>
+    `<option value="${escapeHtml(q.slug)}">${escapeHtml(q.name)} (${escapeHtml(q.prefix)})</option>`
+  ).join('');
+  filterQueue.innerHTML = '<option value="">Todas las áreas</option>' + queueOptions;
+  newQueue.innerHTML = queueOptions;
 
   const filterStatus = document.getElementById('filterStatus');
   const manageStatus = document.getElementById('manageStatusSelect');
-  filterStatus.innerHTML = '<option value="">Todos los estados</option>' +
-    catalogs.statuses.map(s => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}</option>`).join('');
-  manageStatus.innerHTML = catalogs.statuses.map(s => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}</option>`).join('');
+  const statusOptions = catalogs.statuses.map(s =>
+    `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}</option>`
+  ).join('');
+  filterStatus.innerHTML =
+    '<option value="">Todos los estados</option>' +
+    '<option value="NEW_OR_ASSIGNED">Nuevos / Asignados</option>' +
+    '<option value="RESOLVED_OR_CLOSED">Resueltos / Cerrados</option>' +
+    statusOptions;
+  manageStatus.innerHTML = statusOptions;
+
+  const filterPriority = document.getElementById('filterPriority');
+  filterPriority.innerHTML =
+    '<option value="">Todas las prioridades</option>' +
+    '<option value="HIGH_OR_CRITICAL">Alta y Crítica</option>' +
+    catalogs.priorities.map(p => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)}</option>`).join('');
 
   const newPrio = document.getElementById('priority_name');
   newPrio.innerHTML = catalogs.priorities.map(p =>
@@ -244,6 +212,7 @@ async function loadCatalogs() {
     `<option value="${escapeHtml(u.user_uuid)}">${escapeHtml(u.display_name)} (${escapeHtml(u.username)} - ${escapeHtml(u.role)})</option>`
   ).join('');
   delegateSelect.innerHTML = userOptions;
+
   const enterprise = catalogs.mode !== 'personal';
   newAssignee.required = enterprise;
   newAssignee.innerHTML = enterprise
@@ -263,14 +232,41 @@ function updateDashboardKPIs(summary) {
 
   const distContainer = document.getElementById('queueDistribution');
   const byQueue = Array.isArray(s.by_queue) ? s.by_queue : [];
-  distContainer.innerHTML = byQueue.length
-    ? byQueue.map(q => `<span class="queue-pill"><strong>${escapeHtml(q.queue_name)}:</strong> ${Number(q.count)}</span>`).join('')
-    : '<span>Sin distribución por área</span>';
+  if (!byQueue.length) {
+    distContainer.innerHTML = '<div class="mut sm">Sin distribución por área registrada.</div>';
+    return;
+  }
+  const maxCount = Math.max(1, ...byQueue.map(q => Number(q.count || 0)));
+  distContainer.innerHTML = byQueue.map(q => {
+    const count = Number(q.count || 0);
+    const pct = Math.round((count / maxCount) * 100);
+    return `
+      <button type="button" class="bar-row clickable" data-queue-slug="${escapeHtml(q.queue_slug || '')}">
+        <span class="sm">${escapeHtml(q.queue_name)}</span>
+        <span class="bar-track"><span class="bar-fill" style="width:${pct}%;"></span></span>
+        <span class="mono">${count}</span>
+      </button>`;
+  }).join('');
 }
 
 function renderTicketsTable() {
   const search = document.getElementById('filterSearch').value.trim().toLowerCase();
+  const statusVal = document.getElementById('filterStatus').value;
+  const prioVal = document.getElementById('filterPriority').value;
+
   const filtered = allTickets.filter(t => {
+    if (statusVal === 'NEW_OR_ASSIGNED' && !['NEW', 'ASSIGNED'].includes(t.status_name)) {
+      return false;
+    }
+    if (statusVal === 'RESOLVED_OR_CLOSED' && !t.is_closed && !['RESOLVED', 'CLOSED'].includes(t.status_name)) {
+      return false;
+    }
+    if (prioVal === 'HIGH_OR_CRITICAL' && !['HIGH', 'CRITICAL'].includes(t.priority_name)) {
+      return false;
+    }
+    if (prioVal && prioVal !== 'HIGH_OR_CRITICAL' && t.priority_name !== prioVal) {
+      return false;
+    }
     if (!search) return true;
     return (
       String(t.ticket_code).toLowerCase().includes(search) ||
@@ -281,25 +277,23 @@ function renderTicketsTable() {
 
   document.getElementById('ticketsCount').textContent = `${filtered.length} registros`;
   const tbody = document.getElementById('ticketsTableBody');
-
   if (!filtered.length) {
-    tbody.innerHTML = '<tr><td colspan="8" class="subtitle">No hay tickets que coincidan con los criterios actuales.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="mut">No hay tickets que coincidan con los filtros actuales.</td></tr>';
     return;
   }
 
   tbody.innerHTML = filtered.map(t => {
     const code = escapeHtml(t.ticket_code);
-    const isSelected = selectedTicketCode === t.ticket_code ? 'selected' : '';
     return `
-      <tr class="${isSelected}" data-ticket-code="${code}">
-        <td><span class="code">${code}</span></td>
-        <td><strong>${escapeHtml(t.title)}</strong></td>
+      <tr class="clk" data-ticket-code="${code}">
+        <td class="mono">${code}</td>
+        <td class="wrap-cell"><strong>${escapeHtml(t.title)}</strong></td>
         <td>${escapeHtml(t.queue_name)}</td>
-        <td><span class="badge prio-${escapeHtml(t.priority_name)}">${escapeHtml(t.priority_name)}</span></td>
-        <td><span class="badge">${escapeHtml(t.status_name)}</span></td>
-        <td>${escapeHtml(t.assignee_display_name || '')}</td>
-        <td>${Number(t.estimated_points)} pts</td>
-        <td>${Number(t.total_minutes)} min</td>
+        <td><span class="badge b-${escapeHtml(t.priority_name)}">${escapeHtml(t.priority_name)}</span></td>
+        <td><span class="badge b-${escapeHtml(t.status_name)}">${escapeHtml(t.status_name)}</span></td>
+        <td>${escapeHtml(t.assignee_display_name || '-')}</td>
+        <td class="mono">${Number(t.estimated_points)}</td>
+        <td class="mono">${Number(t.total_minutes)} min</td>
       </tr>`;
   }).join('');
 }
@@ -311,11 +305,13 @@ async function loadTickets() {
 
   const params = new URLSearchParams({ include_closed: String(includeClosed) });
   if (queue) params.set('queue', queue);
-  if (status) params.set('status', status);
+  if (status && status !== 'NEW_OR_ASSIGNED' && status !== 'RESOLVED_OR_CLOSED') {
+    params.set('status', status);
+  }
 
   const [summaryRes, ticketsRes] = await Promise.all([
     fetch('/?api=/tickets/summary'),
-    fetch(`/?api=/tickets&${params.toString()}`)
+    fetch(`/?api=/tickets&${params.toString()}`),
   ]);
 
   if (summaryRes.status === 401 || ticketsRes.status === 401) {
@@ -325,15 +321,15 @@ async function loadTickets() {
 
   const [summaryData, ticketsData] = await Promise.all([
     summaryRes.json().catch(() => ({})),
-    ticketsRes.json().catch(() => [])
+    ticketsRes.json().catch(() => []),
   ]);
 
   if (!summaryRes.ok) {
-    showError(`Error al consultar métricas [${summaryData.failed_step || 'summary'}]: ${summaryData.detail || 'Error'}`);
+    showError(summaryData.detail || 'No se pudo consultar el resumen operativo.');
     return;
   }
   if (!ticketsRes.ok) {
-    showError(`Error al consultar tickets [${ticketsData.failed_step || 'api'}]: ${ticketsData.detail || 'Error'}`);
+    showError(ticketsData.detail || 'No se pudo consultar la lista de tickets.');
     return;
   }
 
@@ -341,19 +337,41 @@ async function loadTickets() {
   updateDashboardKPIs(summaryData);
   renderTicketsTable();
 
-  if (selectedTicketCode) {
+  if (selectedTicketCode && currentAppView === 'detail') {
     await selectTicket(selectedTicketCode, false);
   }
 }
 
-async function selectTicket(code, switchTabToBitacora = false) {
+function renderBitacoraSections(sections, canEdit) {
+  currentBitacoraSections = Array.isArray(sections) ? sections : [];
+  const container = document.getElementById('bitacoraSections');
+  container.innerHTML = currentBitacoraSections.map(s => {
+    const key = escapeHtml(s.key);
+    const editBtn = (canEdit && s.editable)
+      ? `<button type="button" data-edit-section="${key}">Editar</button>`
+      : '';
+    const emptyHint = s.content && s.content.trim()
+      ? `<div class="md-preview" style="margin-top:6px;">${renderMarkdownPreview(s.content)}</div>`
+      : '<div class="mut sm" style="margin-top:6px;">Sin contenido registrado.</div>';
+    return `
+      <section class="sec" style="margin-top:0;">
+        <div class="row">
+          <h3>${Number(s.number)}. ${escapeHtml(s.title)}</h3>
+          <span class="sp"></span>
+          ${editBtn}
+        </div>
+        ${emptyHint}
+      </section>`;
+  }).join('');
+}
+
+async function selectTicket(code, openView = true) {
   selectedTicketCode = code;
-  renderTicketsTable();
   showError(null);
 
   const [detailRes, bitacoraRes] = await Promise.all([
     fetch(`/?api=/tickets/${encodeURIComponent(code)}`),
-    fetch(`/?api=/tickets/${encodeURIComponent(code)}/bitacora`)
+    fetch(`/?api=/tickets/${encodeURIComponent(code)}/bitacora`),
   ]);
 
   if (detailRes.status === 401 || bitacoraRes.status === 401) {
@@ -363,56 +381,72 @@ async function selectTicket(code, switchTabToBitacora = false) {
 
   if (!detailRes.ok) {
     const err = await detailRes.json().catch(() => ({}));
-    showError(`No se pudo abrir el expediente [${err.failed_step || 'acceso'}]: ${err.detail || 'Error'}`);
+    showError(err.detail || 'No se pudo abrir el ticket seleccionado.');
     return;
   }
 
   const detail = await detailRes.json();
-  const bitacora = bitacoraRes.ok ? await bitacoraRes.json() : { uri: detail.bitacora_uri, content: '' };
-
-  document.getElementById('inspectorEmpty').style.display = 'none';
-  document.getElementById('inspectorContent').style.display = 'block';
+  lastTicketDetail = detail;
+  const bitacora = bitacoraRes.ok ? await bitacoraRes.json() : { sections: [] };
 
   document.getElementById('detailCode').textContent = detail.ticket_code;
-  document.getElementById('detailStatusBadge').textContent = detail.status_name;
-  const prioBadge = document.getElementById('detailPrioBadge');
-  prioBadge.textContent = detail.priority_name;
-  prioBadge.className = `badge prio-${detail.priority_name}`;
-  document.getElementById('detailTitle').textContent = detail.title;
+  const stBadge = document.getElementById('detailStatusBadge');
+  stBadge.textContent = detail.status_name;
+  stBadge.className = `badge b-${detail.status_name}`;
 
+  const prBadge = document.getElementById('detailPrioBadge');
+  prBadge.textContent = detail.priority_name;
+  prBadge.className = `badge b-${detail.priority_name}`;
+
+  document.getElementById('detailTitle').textContent = detail.title;
   document.getElementById('detailMetaBar').textContent =
     `Área: ${detail.queue_name} · Responsable: ${detail.assignee_display_name} (${detail.assignee_username}) · Esfuerzo: ${detail.estimated_points} pts · Tiempo acumulado: ${detail.total_minutes} min`;
 
   const canEdit = detail.can_edit === true;
   document.getElementById('readOnlyNotice').style.display = canEdit ? 'none' : 'block';
   ['formChangeStatus', 'formDelegateTicket', 'formAddWorkLog'].forEach(id => {
-    document.getElementById(id).querySelectorAll('input, select, button').forEach(el => { el.disabled = !canEdit; });
+    document.getElementById(id).querySelectorAll('input, select, button').forEach(el => {
+      el.disabled = !canEdit;
+    });
   });
+
   if (canEdit) {
     const delegateSelect = document.getElementById('delegateUserSelect');
-    const options = catalogs.users.map(u => ({ uuid: u.user_uuid, label: `${u.display_name} (${u.username} - ${u.role})` }));
+    const options = catalogs.users.map(u => ({
+      uuid: u.user_uuid,
+      label: `${u.display_name} (${u.username} - ${u.role})`,
+    }));
     const back = detail.last_delegator;
     if (back && !options.some(o => o.uuid === back.user_uuid)) {
-      options.push({ uuid: back.user_uuid, label: `${back.display_name} (${back.username}) - quien me lo delegó` });
+      options.push({ uuid: back.user_uuid, label: `${back.display_name} (${back.username}) - asignador anterior` });
     }
     delegateSelect.innerHTML = options.map(o => `<option value="${escapeHtml(o.uuid)}">${escapeHtml(o.label)}</option>`).join('');
     if (!options.length) {
-      document.getElementById('formDelegateTicket').querySelectorAll('input, select, button').forEach(el => { el.disabled = true; });
+      document.getElementById('formDelegateTicket').querySelectorAll('input, select, button').forEach(el => {
+        el.disabled = true;
+      });
     }
+  }
+
+  const returnBtn = document.getElementById('btnReturnDelegator');
+  if (canEdit && detail.last_delegator && !detail.is_closed) {
+    returnBtn.textContent = `Devolver a ${detail.last_delegator.display_name}`;
+    returnBtn.style.display = 'block';
+    returnBtn.disabled = false;
+  } else {
+    returnBtn.style.display = 'none';
   }
 
   const quickActions = document.getElementById('quickStatusActions');
   quickActions.innerHTML = '';
   if (canEdit && detail.status_name !== 'IN_PROGRESS' && !detail.is_closed) {
-    quickActions.innerHTML += `<button type="button" class="secondary" data-quick-status="IN_PROGRESS">Iniciar Foco</button> `;
+    quickActions.innerHTML += '<button type="button" data-quick-status="IN_PROGRESS">En progreso</button>';
   }
   if (canEdit && !detail.is_closed) {
-    quickActions.innerHTML += `<button type="button" class="secondary" data-quick-status="RESOLVED">Resolver</button>`;
+    quickActions.innerHTML += '<button type="button" class="pri" data-quick-status="RESOLVED">Resolver</button>';
   }
 
   document.getElementById('manageStatusSelect').value = detail.status_name;
-
-  document.getElementById('bitacoraPathLabel').textContent = bitacora.uri || detail.bitacora_uri || '';
   renderBitacoraSections(bitacora.sections || [], canEdit);
 
   const workLogs = Array.isArray(detail.work_logs) ? detail.work_logs : [];
@@ -420,75 +454,71 @@ async function selectTicket(code, switchTabToBitacora = false) {
     ? workLogs.map(w => `
         <div class="log-item">
           <strong>${w.duration_minutes != null ? `${w.duration_minutes} min` : 'En curso'}</strong>
-          · Inicio: ${escapeHtml(w.started_at)}
+          <span class="mut sm"> · ${escapeHtml(w.started_at)}</span>
           <div>${escapeHtml(w.notes || '')}</div>
         </div>`).join('')
-    : '<div class="subtitle">Sin sesiones registradas.</div>';
+    : '<div class="mut sm">Sin sesiones registradas.</div>';
 
   const auditLogs = Array.isArray(detail.audit_logs) ? detail.audit_logs : [];
   document.getElementById('auditLogsContainer').innerHTML = auditLogs.length
     ? auditLogs.map(a => `
         <div class="log-item">
-          <strong>${escapeHtml(a.action)}</strong> por <code>${escapeHtml(a.actor)}</code>
-          <span class="subtitle">(${escapeHtml(a.created_at)})</span>
-          <div><code>${escapeHtml(JSON.stringify(a.new_value || {}))}</code></div>
+          <strong>${escapeHtml(a.action)}</strong> por <span class="mono">${escapeHtml(a.actor)}</span>
+          <span class="mut sm">(${escapeHtml(a.created_at)})</span>
+          <div class="mono mut sm">${escapeHtml(JSON.stringify(a.new_value || {}))}</div>
         </div>`).join('')
-    : '<div class="subtitle">Sin eventos de auditoría.</div>';
+    : '<div class="mut sm">Sin eventos de auditoría.</div>';
 
-  if (switchTabToBitacora) {
-    activateTab('tabBitacora');
+  if (openView) {
+    showAppView('detail');
   }
 }
 
-function renderBitacoraSections(sections, canEdit) {
-  const container = document.getElementById('bitacoraSections');
-  container.innerHTML = sections.map(s => {
-    const key = escapeHtml(s.key);
-    const editable = canEdit && s.editable;
-    const controls = editable ? `
-      <details class="section-edit">
-        <summary>Modificar bloque</summary>
-        <textarea class="md-editor" rows="8" maxlength="20000" data-section-text="${key}">${escapeHtml(s.content)}</textarea>
-        <button type="button" class="btn-primary" data-section-save="${key}" data-mode="replace">Guardar bloque</button>
-      </details>
-      <details class="section-edit">
-        <summary>Agregar al final</summary>
-        <textarea class="md-editor" rows="4" maxlength="20000" data-section-append="${key}" placeholder="Texto a agregar..."></textarea>
-        <button type="button" class="secondary" data-section-save="${key}" data-mode="append">Agregar</button>
-      </details>` : `<div class="subtitle">${s.editable ? 'Solo lectura.' : 'Bloque fijo, generado con el ticket.'}</div>`;
-    return `
-      <section class="subcard bitacora-section">
-        <h4>${Number(s.number)}. ${escapeHtml(s.title)}</h4>
-        <div class="md-preview">${renderMarkdownPreview(s.content)}</div>
-        ${controls}
-      </section>`;
-  }).join('');
+function openBitacoraEditor(sectionKey) {
+  const section = currentBitacoraSections.find(s => s.key === sectionKey);
+  if (!section) return;
+  showError(null, 'editBitacoraError');
+  document.getElementById('editBitacoraKey').value = section.key;
+  document.getElementById('editBitacoraTitle').textContent = `Editar: ${section.title}`;
+  document.getElementById('editBitacoraMode').value = 'replace';
+  const textarea = document.getElementById('editBitacoraContent');
+  textarea.value = section.content || '';
+  document.getElementById('editBitacoraCount').textContent = `${textarea.value.length.toLocaleString('es')} / 20 000`;
+  document.getElementById('modalEditBitacora').style.display = 'grid';
 }
 
-async function saveBitacoraSection(key, mode) {
+async function submitBitacoraSection(e) {
+  e.preventDefault();
   if (!selectedTicketCode) return;
-  showError(null);
-  const selector = mode === 'append' ? `[data-section-append="${key}"]` : `[data-section-text="${key}"]`;
-  const content = document.querySelector(selector).value;
+  showError(null, 'editBitacoraError');
+
+  const key = document.getElementById('editBitacoraKey').value;
+  const mode = document.getElementById('editBitacoraMode').value;
+  const content = document.getElementById('editBitacoraContent').value;
   if (mode === 'append' && !content.trim()) return;
+
+  const valErr = validateBitacoraInput(content);
+  if (valErr) {
+    showError(valErr, 'editBitacoraError');
+    return;
+  }
+
   const res = await fetch(`/?api=/tickets/${encodeURIComponent(selectedTicketCode)}/bitacora/sections/${encodeURIComponent(key)}`, {
     method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Requested-With': 'fetch'
-    },
-    body: JSON.stringify({ content, mode })
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+    body: JSON.stringify({ content, mode }),
   });
   if (res.status === 401) {
     await handleExpiredSession();
     return;
   }
   if (res.ok) {
-    showNotice(`Bloque guardado en ${selectedTicketCode}.md y auditado.`);
+    document.getElementById('modalEditBitacora').style.display = 'none';
+    showNotice(`Sección guardada en ${selectedTicketCode}.`);
     await selectTicket(selectedTicketCode, false);
   } else {
     const err = await res.json().catch(() => ({}));
-    showError(`Error al guardar bitácora [${err.failed_step || 'bitacora'}]: ${err.detail || 'Error'}`);
+    showError(err.detail || 'No se pudo guardar la sección.', 'editBitacoraError');
   }
 }
 
@@ -502,21 +532,15 @@ async function createTicket(e) {
     queue_slug: document.getElementById('queue_slug').value,
     priority_name: document.getElementById('priority_name').value,
     estimated_points: parseInt(document.getElementById('estimated_points').value, 10),
-    channel: 'WEB_UI'
+    channel: 'WEB_UI',
   };
-  if (assigneeVal) {
-    payload.assignee_uuid = assigneeVal;
-  }
+  if (assigneeVal) payload.assignee_uuid = assigneeVal;
 
   const res = await fetch('/?api=/tickets', {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Requested-With': 'fetch'
-    },
-    body: JSON.stringify(payload)
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+    body: JSON.stringify(payload),
   });
-
   if (res.status === 401) {
     await handleExpiredSession();
     return;
@@ -530,7 +554,7 @@ async function createTicket(e) {
     await selectTicket(created.ticket_code, true);
   } else {
     const err = await res.json().catch(() => ({}));
-    showError(`Transacción revertida en paso [${err.failed_step || 'validación'}]: ${err.detail || 'Error'}`);
+    showError(err.detail || 'No se pudo crear el ticket.');
   }
 }
 
@@ -539,11 +563,8 @@ async function changeStatus(statusName, notes = null) {
   showError(null);
   const res = await fetch(`/?api=/tickets/${encodeURIComponent(selectedTicketCode)}/status`, {
     method: 'PATCH',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Requested-With': 'fetch'
-    },
-    body: JSON.stringify({ status_name: statusName, notes })
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+    body: JSON.stringify({ status_name: statusName, notes }),
   });
   if (res.status === 401) {
     await handleExpiredSession();
@@ -554,24 +575,17 @@ async function changeStatus(statusName, notes = null) {
     await loadTickets();
   } else {
     const err = await res.json().catch(() => ({}));
-    showError(`Transacción revertida en paso [${err.failed_step || 'estado'}]: ${err.detail || 'Error'}`);
+    showError(err.detail || 'No se pudo actualizar el estado.');
   }
 }
 
-async function delegateTicket(e) {
-  e.preventDefault();
+async function assignTicket(targetUuid, notes) {
   if (!selectedTicketCode) return;
   showError(null);
-  const targetUuid = document.getElementById('delegateUserSelect').value;
-  const notes = document.getElementById('delegateNotes').value;
-
   const res = await fetch(`/?api=/tickets/${encodeURIComponent(selectedTicketCode)}/assign`, {
     method: 'PATCH',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Requested-With': 'fetch'
-    },
-    body: JSON.stringify({ target_user_uuid: targetUuid, notes })
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+    body: JSON.stringify({ target_user_uuid: targetUuid, notes }),
   });
   if (res.status === 401) {
     await handleExpiredSession();
@@ -580,11 +594,11 @@ async function delegateTicket(e) {
   if (res.ok) {
     const data = await res.json();
     document.getElementById('delegateNotes').value = '';
-    showNotice(`Ticket ${selectedTicketCode} delegado a ${data.new_assignee_display_name}.`);
+    showNotice(`Ticket ${selectedTicketCode} asignado a ${data.new_assignee_display_name}.`);
     await loadTickets();
   } else {
     const err = await res.json().catch(() => ({}));
-    showError(`Delegación rechazada en paso [${err.failed_step || 'jerarquía'}]: ${err.detail || 'Error'}`);
+    showError(err.detail || 'No se pudo delegar el ticket.');
   }
 }
 
@@ -595,11 +609,8 @@ async function addWorkLog(e) {
   const notes = document.getElementById('workLogNotes').value;
   const res = await fetch(`/?api=/tickets/${encodeURIComponent(selectedTicketCode)}/work-logs`, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Requested-With': 'fetch'
-    },
-    body: JSON.stringify({ notes })
+    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
+    body: JSON.stringify({ notes }),
   });
   if (res.status === 401) {
     await handleExpiredSession();
@@ -607,68 +618,81 @@ async function addWorkLog(e) {
   }
   if (res.ok) {
     document.getElementById('workLogNotes').value = '';
-    showNotice(`Sesión registrada en ${selectedTicketCode}.`);
+    showNotice(`Tiempo registrado en ${selectedTicketCode}.`);
     await loadTickets();
   } else {
     const err = await res.json().catch(() => ({}));
-    showError(`Error al registrar tiempo [${err.failed_step || 'work_log'}]: ${err.detail || 'Error'}`);
+    showError(err.detail || 'No se pudo registrar la sesión.');
   }
 }
 
-function activateTab(tabId) {
-  document.querySelectorAll('.tab-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.tab === tabId);
-  });
-  document.querySelectorAll('.tab-pane').forEach(pane => {
-    pane.style.display = pane.id === tabId ? 'block' : 'none';
-  });
-}
-
-document.getElementById('btnLogout').addEventListener('click', () => handleLogout(false));
-
+document.getElementById('btnLogout')?.addEventListener('click', () => handleLogout(false));
 ['mousemove', 'keydown', 'click', 'scroll', 'touchstart'].forEach(evt => {
   document.addEventListener(evt, recordUserActivity, { passive: true });
 });
 
-document.getElementById('btnOpenNewTicket').addEventListener('click', () => {
-  document.getElementById('modalNewTicket').style.display = 'flex';
+document.getElementById('btnOpenNewTicket')?.addEventListener('click', () => {
+  document.getElementById('modalNewTicket').style.display = 'grid';
 });
-document.getElementById('btnCloseNewTicket').addEventListener('click', () => {
+document.getElementById('btnCloseNewTicket')?.addEventListener('click', () => {
   document.getElementById('modalNewTicket').style.display = 'none';
 });
-document.getElementById('ticketForm').addEventListener('submit', createTicket);
+document.getElementById('ticketForm')?.addEventListener('submit', createTicket);
 
-document.getElementById('filterSearch').addEventListener('input', renderTicketsTable);
-document.getElementById('filterQueue').addEventListener('change', loadTickets);
-document.getElementById('filterStatus').addEventListener('change', loadTickets);
-document.getElementById('showClosed').addEventListener('change', loadTickets);
+document.getElementById('filterSearch')?.addEventListener('input', renderTicketsTable);
+document.getElementById('filterPriority')?.addEventListener('change', renderTicketsTable);
+document.getElementById('filterQueue')?.addEventListener('change', loadTickets);
+document.getElementById('filterStatus')?.addEventListener('change', loadTickets);
+document.getElementById('showClosed')?.addEventListener('change', loadTickets);
 
-document.getElementById('ticketsTableBody').addEventListener('click', (e) => {
+document.getElementById('ticketsTableBody')?.addEventListener('click', (e) => {
   const row = e.target.closest('tr[data-ticket-code]');
-  if (row) {
-    selectTicket(row.dataset.ticketCode, false);
+  if (row) selectTicket(row.dataset.ticketCode, true);
+});
+
+document.querySelectorAll('[data-kpi-filter]').forEach(card => {
+  card.addEventListener('click', () => {
+    const kpi = card.dataset.kpiFilter;
+    if (kpi === 'new') navigateToTicketsWithFilter({ status: 'NEW_OR_ASSIGNED', includeClosed: false });
+    else if (kpi === 'in_progress') navigateToTicketsWithFilter({ status: 'IN_PROGRESS', includeClosed: false });
+    else if (kpi === 'blocked') navigateToTicketsWithFilter({ status: 'BLOCKED', includeClosed: false });
+    else if (kpi === 'high_prio') navigateToTicketsWithFilter({ priority: 'HIGH_OR_CRITICAL', includeClosed: false });
+    else if (kpi === 'resolved') navigateToTicketsWithFilter({ status: 'RESOLVED_OR_CLOSED', includeClosed: true });
+  });
+});
+
+document.getElementById('queueDistribution')?.addEventListener('click', (e) => {
+  const bar = e.target.closest('[data-queue-slug]');
+  if (bar && bar.dataset.queueSlug) {
+    navigateToTicketsWithFilter({ queue: bar.dataset.queueSlug, includeClosed: true });
   }
 });
 
-document.querySelectorAll('.tab-btn').forEach(btn => {
-  btn.addEventListener('click', () => activateTab(btn.dataset.tab));
+document.getElementById('bitacoraSections')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-edit-section]');
+  if (btn) openBitacoraEditor(btn.dataset.editSection);
 });
-
-document.getElementById('bitacoraSections').addEventListener('click', (e) => {
-  const btn = e.target.closest('button[data-section-save]');
-  if (btn) {
-    saveBitacoraSection(btn.dataset.sectionSave, btn.dataset.mode);
-  }
+document.getElementById('editBitacoraMode')?.addEventListener('change', (e) => {
+  const key = document.getElementById('editBitacoraKey').value;
+  const section = currentBitacoraSections.find(s => s.key === key);
+  const textarea = document.getElementById('editBitacoraContent');
+  textarea.value = e.target.value === 'replace' && section ? (section.content || '') : '';
+  document.getElementById('editBitacoraCount').textContent = `${textarea.value.length.toLocaleString('es')} / 20 000`;
 });
+document.getElementById('editBitacoraContent')?.addEventListener('input', (e) => {
+  document.getElementById('editBitacoraCount').textContent = `${e.target.value.length.toLocaleString('es')} / 20 000`;
+});
+document.getElementById('btnCloseEditBitacora')?.addEventListener('click', () => {
+  document.getElementById('modalEditBitacora').style.display = 'none';
+});
+document.getElementById('formEditBitacora')?.addEventListener('submit', submitBitacoraSection);
 
-document.getElementById('quickStatusActions').addEventListener('click', (e) => {
+document.getElementById('quickStatusActions')?.addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-quick-status]');
-  if (btn) {
-    changeStatus(btn.dataset.quickStatus);
-  }
+  if (btn) changeStatus(btn.dataset.quickStatus);
 });
 
-document.getElementById('formChangeStatus').addEventListener('submit', (e) => {
+document.getElementById('formChangeStatus')?.addEventListener('submit', (e) => {
   e.preventDefault();
   changeStatus(
     document.getElementById('manageStatusSelect').value,
@@ -677,7 +701,20 @@ document.getElementById('formChangeStatus').addEventListener('submit', (e) => {
   document.getElementById('manageStatusNotes').value = '';
 });
 
-document.getElementById('formDelegateTicket').addEventListener('submit', delegateTicket);
-document.getElementById('formAddWorkLog').addEventListener('submit', addWorkLog);
+document.getElementById('formDelegateTicket')?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  assignTicket(
+    document.getElementById('delegateUserSelect').value,
+    document.getElementById('delegateNotes').value
+  );
+});
+
+document.getElementById('btnReturnDelegator')?.addEventListener('click', () => {
+  if (lastTicketDetail?.last_delegator?.user_uuid) {
+    assignTicket(lastTicketDetail.last_delegator.user_uuid, 'Devuelto al asignador anterior');
+  }
+});
+
+document.getElementById('formAddWorkLog')?.addEventListener('submit', addWorkLog);
 
 checkSession();
