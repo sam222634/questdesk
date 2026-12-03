@@ -9,13 +9,22 @@ Sistema de código abierto diseñado bajo una arquitectura modular orientada a e
 ├── ARQUITECTURA_PROYECTO.md   # Especificación detallada de arquitectura y módulos
 ├── LICENSE                    # Licencia Apache 2.0
 ├── docker-compose.yml         # Orquestación aislada de contenedores
-├── database/                  # Scripts DDL de inicialización para PostgreSQL
+├── database/                  # Scripts DDL, funciones SQL y migraciones PostgreSQL
 ├── bitacoras/                 # Archivos Markdown generados por cada ticket
 └── modules/
-    ├── core_tickets/          # Módulo 1: API REST, Interfaz Web y CLI de tickets
-    ├── email_ingestor/        # Submódulo de entrada de correo (Webhook / IMAP)
-    └── markdown_logger/       # Módulo 2: Sincronizador y generador de bitácoras MD
+    ├── core_tickets/          # Módulo 1: API REST FastAPI, bitácoras MD y CLI
+    ├── web_ui/                # Panel Web PHP 8.5 sin acceso directo a BD
+    ├── email_ingestor/        # Módulo 2 (pendiente): Ingesta de correo
+    └── markdown_logger/       # Módulo opcional (pendiente): Espejo asíncrono
 ```
+
+## Contratos por Componente
+
+| Componente | Contrato | Alcance |
+| :--- | :--- | :--- |
+| Base de datos | [database/README.md](./database/README.md) | Esquema de 15 tablas, funciones PL/pgSQL, migraciones y evento `pg_notify` |
+| Núcleo API y CLI | [modules/core_tickets/README.md](./modules/core_tickets/README.md) | Endpoints REST, autenticación Argon2id/NFC/API Key, bitácoras y pruebas `pytest` |
+| Panel Web PHP | [modules/web_ui/README.md](./modules/web_ui/README.md) | Proxy con lista blanca, sesión efímera con inactividad y clientes JS |
 
 ## Principios Clave
 

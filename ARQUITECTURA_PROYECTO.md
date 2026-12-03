@@ -1,247 +1,121 @@
-# Especificación de Arquitectura: Sistema Modular de Tickets Ciberfísico, Documental y Gamificado
+# Especificación de Arquitectura: Sistema Modular de Tickets Ciberfísico, Documental y Gamificado (QuestDesk)
 
-> **Estado del documento:** Borrador de Arquitectura Inicial  
-> **Fecha:** 2026-10-19  
-> **Filosofía:** Modularidad estricta, privacidad local (*Local-First*), desacoplamiento de capas y trazabilidad.
+> **Estado del documento:** Módulo 1 completado a nivel funcional y de eventos (sincronizado con código real)  
+> **Fecha de actualización:** 2026-12-03  
+> **Filosofía:** Modularidad estricta, privacidad local (*Local-First*), desacoplamiento por eventos y trazabilidad ACID.
 
 ---
 
 ## 1. Visión General del Proyecto
 
-El objetivo es construir un ecosistema de productividad y gestión de tareas que integre:
-1. **Gestor de Tickets Empresarial:** Un sistema formal, cuantitativo y auditable para el registro de tareas y pendientes.
-2. **Bitácora Documental en Markdown:** Documentación técnica y cualitativa del procedimiento de resolución de cada ticket (post-mortem/runbook).
-3. **Dispositivo Físico de Concentración:** Tarjetas de tinta electrónica (*E-ink*) sin pilas alimentadas por inducción NFC (**Waveshare Passive NFC-Powered e-Paper**) para materializar el ticket en el escritorio.
-4. **Orquestador de Contexto y Enfoque:** Al leer la tarjeta con el teléfono, se activa el modo "No Molestar" (permitiendo solo llamadas prioritarias) y la PC prepara el entorno de trabajo específico.
-5. **Motor de Gamificación (RPG) & IA Local:** Los tickets resueltos otorgan experiencia y progreso a un avatar virtual, con una IA local (Ollama) evaluando la calidad de la bitácora o generando misiones/jefes basados en la carga de trabajo.
+QuestDesk integra seis capacidades modulares sobre un núcleo transaccional agnóstico:
+
+1. **Módulo 1 — Core Transaccional (`core_tickets` + PostgreSQL 17):** Gestión formal de tickets, catálogos, tiempos, auditoría inmutable, usuarios/jerarquía, credenciales múltiples y reglas de negocio empresariales.
+2. **Bitácora Documental en Markdown (integrada en `core_tickets`):** Generación automática y edición restringida por bloques de archivos `bitacoras/<CODIGO>.md` dentro de la misma transacción ACID del ticket.
+3. **Panel Web Aislado (`web_ui` en PHP 8.5):** Interfaz sin acceso directo a PostgreSQL que opera como proxy HTTP con sesión efímera y lista blanca estricta de rutas.
+4. **Módulo 2 — Ingestor de Correo (`email_ingestor`, pendiente):** Conector local (Thunderbird webhook o IMAP con token en keyring) hacia `POST /api/v1/tickets/email-webhook`.
+5. **Módulo 3/4 — Hardware NFC e-Paper y Orquestador de Enfoque (pendientes):** Suscriptores al canal `pg_notify('ticket_events', ...)` para actualizar tarjetas pasivas Waveshare NFC y preparar el entorno de trabajo al pasar un ticket a `IN_PROGRESS`.
+6. **Módulo 5/6 — IA Local Auditora (Ollama) y Motor RPG (pendientes):** Suscriptores a `ticket.status_changed` (`RESOLVED`) para evaluar la bitácora Markdown y calcular experiencia/misiones en un esquema desacoplado.
 
 ---
 
-## 2. Decisiones de Diseño y Resolución de Dudas Técnicas
+## 2. Decisiones de Diseño Consolidadas
 
-Durante la fase de conceptualización se resolvieron dilemas estructurales clave:
+### A. PostgreSQL para Estado Transaccional + Markdown para Bitácora
+* **PostgreSQL 17** almacena identidad, credenciales, estados, asignaciones, sesiones de tiempo (`ticket_work_logs`), auditoría inmutable (`ticket_audit_log`) y emisión de eventos (`pg_notify`).
+* **Markdown** (`bitacoras/<CODIGO>.md`) almacena la bitácora cualitativa con escritura atómica (`write_bitacora_atomic`), frontmatter sincronizado y edición restringida a tres bloques (`investigacion`, `causa_raiz`, `solucion`). La sección 1 (`descripcion`) y la estructura de encabezados son de solo lectura; el servidor rechaza HTML, esquemas `javascript:`/`vbscript:`/`data:` y encabezados `#`/`##`.
+* **Nota sobre `modules/markdown_logger`:** La generación y sincronización básica ya se ejecuta de forma síncrona dentro de `core_tickets` para garantizar atomicidad Todo-o-Nada junto con PostgreSQL. La carpeta `markdown_logger/` queda reservada para una sincronización secundaria asíncrona (por ejemplo, exportación o espejo en Obsidian escuchando `ticket_events`).
 
-### A. Base de Datos Relacional vs. Markdown como Base de Datos
-* **Duda planteada:** ¿Se puede usar Markdown directamente como la base de datos de tareas?
-* **Resolución técnica:** **No como base de datos transaccional.** 
-  * Se utiliza **PostgreSQL** para los datos cuantitativos (IDs secuenciales garantizados, métricas de tiempo, estados, auditoría, integridad referencial y eventos `LISTEN/NOTIFY`).
-  * Se utiliza **Markdown** para la **bitácora humana** (código ejecutado, enlaces, notas de investigación y resolución). Un ticket referencia a un archivo Markdown, pero la integridad transaccional reside en la base de datos.
-
-### B. Evitar la "Super-Tabla" (*God Table*) y Desacoplar el Juego
-* **Duda planteada:** La tabla principal de tickets contenía demasiados campos mezclados (métricas, fuentes de correo, puntos de juego, etc.).
-* **Resolución técnica:** Normalización completa en entidades independientes. El núcleo de tickets (`tickets`) es 100% agnóstico; no contiene datos del juego RPG ni del hardware. Los módulos externos consumen eventos o se vinculan mediante tablas relacionales secundarias.
-
-### C. Seguridad de Credenciales en la Ingesta de Correo
-* **Duda planteada:** Conectar un demonio IMAP que guarde contraseñas de correos personales o corporativos en texto plano es un riesgo de seguridad crítico.
-* **Resolución técnica:** Se definieron tres estrategias seguras:
-  1. **Enfoque Cero Credenciales (Thunderbird Webhook Local):** Thunderbird gestiona la sesión segura. Un filtro interno ejecuta un `curl` local a la API del gestor de tickets cuando coincide el remitente o asunto. El script local no almacena ninguna credencial ni se conecta a internet.
-  2. **OAuth 2.0 (XOAUTH2):** Si se usa demonio independiente, se utilizan tokens de solo lectura revocables con un clic desde el proveedor de correo (Google Workspace / Microsoft 365).
-  3. **Llavero Cifrado del SO:** Uso de la API Secret Service / Keyring de Linux (`libsecret`, GNOME Keyring, KWallet) para evitar guardar claves en archivos de texto.
+### B. Modelo de Seguridad, Acceso y Reglas Empresariales
+* **Separación de redes (`docker-compose.yml`):** `db` solo escucha en `backend_db_net`; `core-tickets` conecta `backend_db_net` y `frontend_net`; `web-ui` solo vive en `frontend_net` sin drivers ni credenciales de BD.
+* **Autenticación múltiple (`auth_crypto.py` + `auth_repo.py`):**
+  * **API Key (`X-API-Key`):** tokens `qd_...` almacenados como SHA-256 en `user_credentials`.
+  * **Usuario y Contraseña:** hash **Argon2id** en `user_passwords` + sesiones web efímeras (`web_session`) revocables al salir o expirar.
+  * **Tarjeta NFC + PIN:** token opaco `qdnfc_...` (SHA-256) + PIN numérico de 4–8 dígitos (**Argon2id**) en `user_nfc_tokens`.
+  * **Política anti fuerza bruta (3 + 5 min + 3):** 3 fallos activan espera de 5 minutos (`429`), los intentos 4 y 5 notifican los restantes (`401`) y el fallo 6 bloquea la cuenta (`423`) antes de invocar Argon2id; solo `ADMIN` puede desbloquear (`POST /api/v1/users/{uuid}/unlock`).
+  * **Recuperación temporal:** tokens `qdrst_...` de un solo uso (SHA-256, 30 min) en `password_reset_tokens`, enviables por SMTP opcional o emitidos por `ADMIN`/gestor.
+* **Control de acceso y ciclo del ticket:**
+  * `QUESTDESK_MODE=enterprise` (por defecto) prohíbe la autoasignación; todo ticket nace en `ASSIGNED`.
+  * Solo el responsable actual (o `ADMIN`) puede modificar estado, tiempo, bitácora o delegación (`fn_assert_ticket_write`). Quien delega conserva lectura únicamente, y el responsable actual puede devolver el ticket a quien se lo asignó (`fn_get_last_delegator`).
+  * Solo `ADMIN` tiene CRUD completo y puede desactivar usuarios o aprobar solicitudes de baja (`user_deletion_requests`); los usuarios con `can_manage_users=true` crean/editan cuentas no administradores, emiten/revocan llaves y envían solicitudes de baja.
 
 ---
 
-## 3. Diagrama General de Arquitectura Modular
+## 3. Diagrama de Arquitectura
 
 ```mermaid
 flowchart TD
-    subgraph INGRESS["Capa de Entrada & Seguridad"]
-        EM[Correo Entrante] -->|Filtro / Webhook| TB[Thunderbird / IMAP Daemon]
-        TB -->|Payload Seguro| API[API REST / Event Bus Core]
-        CLI[Consola / Web UI] --> API
+    subgraph INGRESS["Capa de Entrada"]
+        WEB["Panel Web PHP :8080 (127.0.0.3)"] -->|"frontend_net + X-API-Key"| API["Core API FastAPI :8000"]
+        CLI["CLI / Thunderbird Webhook"] -->|"127.0.0.1:8000 + X-API-Key"| API
     end
 
-    subgraph CORE["Módulo 1: Core de Tickets (Agnóstico)"]
-        API --> DB[(PostgreSQL)]
-        DB --> NOTIFY[pg_notify / Webhooks]
+    subgraph CORE["Módulo 1: Core de Tickets"]
+        API -->|"psycopg_pool (backend_db_net)"| DB[("PostgreSQL 17 :5433")]
+        API -->|"Transacción ACID"| MD["bitacoras/CODIGO.md"]
+        DB -->|"LISTEN/NOTIFY ticket_events"| BUS["Bus de Eventos JSON"]
     end
 
-    subgraph LOGS["Módulo 2: Bitácora Documental"]
-        NOTIFY -->|ticket.created| MD[Generador Markdown<br/>docs/tickets/TICK-XXXX.md]
-    end
-
-    subgraph HW["Módulo 3 & 4: Hardware & Concentración"]
-        NOTIFY -->|ticket.in_progress| NFC_WRITER[Servicio Grabador NFC<br/>PN532 + Waveshare E-ink]
-        NFC_WRITER --> CARD[Tarjeta E-ink Pasiva]
-        CARD -.->|Tap NFC| PHONE[Móvil: Modo No Molestar<br/>Tasker / MacroDroid]
-        CARD -.->|Lectura| WORKSPACE[PC: Abre Workspace & Bitácora]
-    end
-
-    subgraph RPG_AI["Módulo 5 & 6: RPG & Inteligencia Artificial Local"]
-        NOTIFY -->|ticket.resolved| AUDIT_AI[IA Local / Ollama<br/>Audita Bitácora Markdown]
-        AUDIT_AI --> RPG[Motor RPG: Asigna XP / Daño a Jefes]
+    subgraph NEXT["Módulos 2–6 (Consumidores Desacoplados)"]
+        BUS -->|"ticket.status_changed (IN_PROGRESS)"| NFC["Grabador Waveshare NFC e-Paper / Focus"]
+        BUS -->|"ticket.status_changed (RESOLVED)"| AI["Ollama Auditor + Motor RPG"]
+        BUS -->|"ticket.created / updated"| SYNC["Espejo Asíncrono Obsidian (opcional)"]
     end
 ```
 
 ---
 
-## 4. Desglose Detallado de Módulos
+## 4. Esquema de Base de Datos Implementado (15 Tablas)
 
-### Módulo 1: Gestor de Tickets (Core Transaccional)
-* **Responsabilidad:** Gestionar el ciclo de vida de los tickets de forma agnóstica a cualquier empresa o caso de uso.
-* **Componentes:**
-  * **API REST:** FastAPI (Python) o Go con endpoints CRUD (`/tickets`, `/queues`, `/work-logs`).
-  * **Motor de Base de Datos:** PostgreSQL con soporte `LISTEN/NOTIFY` para publicación de eventos a microservicios.
+Las definiciones exactas residen en [database/01_schema.sql](./database/01_schema.sql) y [database/02_functions_and_views.sql](./database/02_functions_and_views.sql), más las migraciones incrementales `03_` a `05_`:
 
-#### Esquema de Base de Datos Normalizado (PostgreSQL)
+1. **Identidad, Credenciales y Seguridad (7 tablas):**
+   * `users`: identidad pública (`id`, `user_uuid`, `username`, `display_name`, `email`, `is_active`).
+   * `user_credentials`: llaves API por dispositivo y sesiones efímeras (`device_label`, `api_key_hash`, `is_revoked`).
+   * `user_hierarchy`: rol (`ADMIN`, `SUPERVISOR`, `AGENT`), `manager_id` y `can_manage_users`.
+   * `user_deletion_requests`: solicitudes de baja (`request_uuid`, `target_user_id`, `requested_by_user_id`, `status`, `reviewed_by_user_id`).
+   * `user_passwords`: hash Argon2id y estado de bloqueo (`failed_attempts`, `locked_until`, `is_locked`).
+   * `password_reset_tokens`: tokens temporales de un solo uso (`token_hash`, `expires_at`, `used_at`).
+   * `user_nfc_tokens`: credenciales NFC opacas + PIN Argon2id (`card_label`, `token_hash`, `pin_hash`, `is_locked`, `is_revoked`).
+2. **Catálogos (3 tablas):**
+   * `ticket_queues` (con contador secuencial `next_seq` y `prefix`), `ticket_statuses` (`NEW`, `ASSIGNED`, `IN_PROGRESS`, `BLOCKED`, `RESOLVED`, `CLOSED`) y `ticket_priorities` (`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`).
+3. **Núcleo de Tickets y Trazabilidad (5 tablas):**
+   * `tickets`: entidad central (`ticket_code`, `title`, `description`, `queue_id`, `status_id`, `priority_id`, `assigned_user_id`, `estimated_points`).
+   * `ticket_sources`: canal de origen y detección de duplicados (`channel`, `sender_email`, `message_id`, `raw_headers`).
+   * `ticket_work_logs`: bloques de tiempo por usuario con `duration_minutes` calculado en PostgreSQL.
+   * `ticket_documents`: referencia a documentos asociados (`MARKDOWN_BITACORA`, `uri`).
+   * `ticket_audit_log`: registro inmutable (`CREATED`, `STATUS_CHANGED`, `ASSIGNED`, `TIME_LOGGED`, `BITACORA_UPDATED`).
 
-```sql
--- 1. Catálogo de Colas / Áreas
-CREATE TABLE ticket_queues (
-    id SERIAL PRIMARY KEY,
-    slug VARCHAR(50) UNIQUE NOT NULL,      -- 'dev', 'infra', 'personal'
-    name VARCHAR(100) NOT NULL,
-    description TEXT,
-    is_active BOOLEAN DEFAULT TRUE
-);
+---
 
--- 2. Catálogo de Estados
-CREATE TABLE ticket_statuses (
-    id SERIAL PRIMARY KEY,
-    name VARCHAR(50) UNIQUE NOT NULL,      -- 'NEW', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'
-    is_closed BOOLEAN DEFAULT FALSE,
-    sort_order INT DEFAULT 0
-);
+## 5. Contrato de Eventos `pg_notify` (`ticket_events`)
 
--- 3. Catálogo de Prioridades
-CREATE TABLE ticket_priorities (
-    id SERIAL PRIMARY KEY,
-    name VARCHAR(30) UNIQUE NOT NULL,      -- 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'
-    weight INT NOT NULL DEFAULT 1
-);
+El trigger `trg_ticket_events` ejecuta `notify_ticket_event()` tras cada `INSERT` o `UPDATE` en `tickets` y emite un JSON semántico **sin exponer llaves primarias internas**:
 
--- 4. Entidad Base: Tickets
-CREATE TABLE tickets (
-    id BIGSERIAL PRIMARY KEY,
-    ticket_code VARCHAR(30) UNIQUE NOT NULL, -- ej: "SYS-0042"
-    title VARCHAR(255) NOT NULL,
-    description TEXT NOT NULL,
-    queue_id INT NOT NULL REFERENCES ticket_queues(id),
-    status_id INT NOT NULL REFERENCES ticket_statuses(id),
-    priority_id INT NOT NULL REFERENCES ticket_priorities(id),
-    estimated_points INT DEFAULT 1,         -- Nivel de esfuerzo / Dificultad (1-5)
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-);
-
--- 5. Submódulo de Origen (Aislamiento de la procedencia)
-CREATE TABLE ticket_sources (
-    id BIGSERIAL PRIMARY KEY,
-    ticket_id BIGINT UNIQUE NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-    channel VARCHAR(30) NOT NULL,          -- 'EMAIL', 'CLI', 'WEB_UI', 'API'
-    sender_email VARCHAR(255),
-    message_id VARCHAR(255),               -- RFC Message-ID del header del correo
-    raw_headers JSONB,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-);
-
--- 6. Submódulo de Tiempos y Cuantificación
-CREATE TABLE ticket_work_logs (
-    id BIGSERIAL PRIMARY KEY,
-    ticket_id BIGINT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-    started_at TIMESTAMP WITH TIME ZONE NOT NULL,
-    ended_at TIMESTAMP WITH TIME ZONE,
-    duration_minutes INT GENERATED ALWAYS AS (
-        EXTRACT(EPOCH FROM (ended_at - started_at)) / 60
-    ) STORED,
-    notes TEXT
-);
-
--- 7. Submódulo de Documentos y Bitácora
-CREATE TABLE ticket_documents (
-    id BIGSERIAL PRIMARY KEY,
-    ticket_id BIGINT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-    doc_type VARCHAR(50) NOT NULL,         -- 'MARKDOWN_BITACORA', 'LOG_FILE', 'EXTERNAL_URL'
-    uri VARCHAR(1000) NOT NULL,            -- ej: "file:///docs/tickets/SYS-0042.md"
-    sync_status VARCHAR(30) DEFAULT 'SYNCED',
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-);
-
--- 8. Trazabilidad e Historial Inmutable
-CREATE TABLE ticket_audit_log (
-    id BIGSERIAL PRIMARY KEY,
-    ticket_id BIGINT NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-    action VARCHAR(50) NOT NULL,           -- 'CREATED', 'STATUS_CHANGED', 'TIME_LOGGED'
-    old_value JSONB,
-    new_value JSONB,
-    actor VARCHAR(100) DEFAULT 'system',
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
-);
-
-CREATE INDEX idx_tickets_status ON tickets(status_id);
-CREATE INDEX idx_tickets_code ON tickets(ticket_code);
+```json
+{
+  "event": "ticket.status_changed",
+  "ticket_code": "DEV-0001",
+  "status_name": "IN_PROGRESS",
+  "is_closed": false,
+  "queue_slug": "dev",
+  "queue_name": "Desarrollo",
+  "priority_name": "HIGH",
+  "priority_weight": 3,
+  "assignee_uuid": "7cce667b-02a3-4a4a-9e79-36865e6cdd46",
+  "assignee_username": "agente_a",
+  "estimated_points": 3,
+  "timestamp": "2026-12-03T09:50:00Z"
+}
 ```
 
----
-
-### Módulo 2: Ingestor de Correo Inteligente y Seguro (Submódulo de Entrada)
-* **Capa 1 (Filtro Determinista / Autómata):**
-  * Evalúa remitentes confiables, prefijos en asunto (ej. `[TASK]`) o carpetas dedicadas.
-  * Privacidad total: se puede implementar vía Thunderbird Message Filters disparando un webhook a `localhost`, eliminando el almacenamiento de credenciales en scripts.
-* **Capa 2 (Parser IA Local - Opcional):**
-  * Un modelo pequeño local (vía Ollama: Llama 3.2 3B o Qwen 2.5 7B) analiza el cuerpo para estructurar el título, resumen y prioridad sin enviar datos a la nube.
+Eventos emitidos: `ticket.created`, `ticket.status_changed`, `ticket.assigned`, `ticket.updated`.
 
 ---
 
-### Módulo 3: Generador de Bitácoras en Markdown
-* Escucha el evento `ticket.created` y crea automáticamente la plantilla de documentación:
-  ```markdown
-  ---
-  ticket_code: SYS-0042
-  title: Reparar fallo en despliegue de base de datos
-  queue: infra
-  priority: HIGH
-  created_at: 2026-10-19T23:00:00Z
-  status: IN_PROGRESS
-  ---
+## 6. Hoja de Ruta Vigente
 
-  # SYS-0042: Reparar fallo en despliegue de base de datos
-
-  ## 1. Descripción del Problema
-  ...
-
-  ## 2. Investigación y Pasos Ejecutados
-  <!-- Documenta comandos, salidas de log y pruebas -->
-  ```bash
-  journalctl -u postgresql -n 50
-  ```
-
-  ## 3. Causa Raíz
-  ...
-
-  ## 4. Solución Aplicada & Verificación
-  ...
-  ```
-
----
-
-### Módulo 4: Driver de Hardware (Waveshare Passive NFC-Powered e-Paper)
-* **Hardware:** Pantalla Waveshare e-Paper pasiva (sin pilas, 2.13", 2.9" o 4.2") + Lector/Escritor NFC (PN532 o ST25DV vía Raspberry Pi, ESP32 o USB).
-* **Función:** 
-  1. Genera un mapa de bits (1-bit monocromático) con el resumen del ticket, QR/código de barras, estimación y título.
-  2. Al colocar la tarjeta en el lector, la energía RF transmite los datos y refresca la pantalla e-ink. La imagen queda fija indefinidamente sin consumir batería.
-
----
-
-### Módulo 5: Orquestador de Concentración y Contexto (Focus Engine)
-* **Disparador Físico:** La tarjeta NFC almacena una URI estándar (ej. `focus://ticket/SYS-0042`).
-* **En el Móvil (Android Tasker / MacroDroid / iOS Shortcuts):**
-  * Al escanear la tarjeta, el teléfono activa el modo "No Molestar", bloqueando redes sociales y distracciones, pero manteniendo lista blanca para llamadas telefónicas prioritarias.
-* **En la PC:**
-  * Un script daemon detecta la activación del ticket y abre el espacio de trabajo: carga el archivo Markdown de la bitácora en el editor y abre la consola o terminal del proyecto.
-
----
-
-### Módulo 6: IA Local Auditora & Motor RPG
-* **Auditoría de Calidad:** Al marcar el ticket como `RESOLVED`, Ollama lee la bitácora Markdown generada. Evalúa si la solución está bien documentada y asigna un multiplicador de experiencia.
-* **Dungeon Master de Productividad:** La IA analiza la acumulación de tickets pendientes y formula "misiones de incursión" o "jefes" cuya barra de vida representa el esfuerzo combinado de los tickets de la semana.
-* **Progresión RPG:** Microservicio independiente que actualiza las estadísticas de un personaje virtual (nivel, clases, inventario) en función de los tickets completados.
-
----
-
-## 5. Próximos Pasos de Implementación
-
-1. **Paso 1:** Desplegar el esquema de base de datos en PostgreSQL e implementar la API mínima de tickets en FastAPI.
-2. **Paso 2:** Configurar el canal de ingesta de correo (mediante webhook seguro de Thunderbird o IMAP local con token en keyring).
-3. **Paso 3:** Desarrollar el generador automático de notas de bitácora en Markdown.
-4. **Paso 4:** Prototipar la renderización de imágenes de ticket y la grabación en la tarjeta Waveshare NFC con un script en Python.
-5. **Paso 5:** Conectar las automatizaciones de concentración en el móvil y la capa RPG con Ollama.
+1. **Módulo 1 (Core + Web UI + Seguridad):** Completado funcionalmente. Pendiente **Fase 4B** (rediseño visual de alineación, proporciones de modales y espaciado en `web_ui`).
+2. **Módulo 2 (`email_ingestor`):** Filtro de Thunderbird o conector IMAP seguro hacia `/api/v1/tickets/email-webhook`.
+3. **Módulo 3/4 (NFC e-Paper y Focus Engine):** Consumidor Python de `ticket_events` para grabar pantalla Waveshare y activar entorno de concentración.
+4. **Módulo 5/6 (Ollama + RPG):** Consumidor de `ticket.status_changed` (`RESOLVED`) para auditoría de bitácoras y progresión gamificada.

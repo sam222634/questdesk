@@ -712,6 +712,7 @@ if (isset($_GET['api'])) {
   </div>
 
   <script src="/app.js"></script>
+  <script src="/auth_ui.js"></script>
   <script src="/users_admin.js"></script>
 </body>
 </html>
