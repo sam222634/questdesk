@@ -1,76 +1,7 @@
 const THEME_STORAGE_KEY = 'questdesk_theme';
 const TICKETS_VIEW_KEY = 'questdesk_tickets_view';
 const USERS_VIEW_KEY = 'questdesk_users_view';
-const CATALOG_LANG_KEY = 'questdesk_catalog_lang';
 let currentAppView = 'summary';
-
-const STATUS_LABELS_ES = {
-  NEW: 'Nuevo',
-  ASSIGNED: 'Asignado',
-  IN_PROGRESS: 'En progreso',
-  BLOCKED: 'Bloqueado',
-  RESOLVED: 'Resuelto',
-  CLOSED: 'Cerrado',
-};
-const PRIORITY_LABELS_ES = {
-  LOW: 'Baja',
-  MEDIUM: 'Media',
-  HIGH: 'Alta',
-  CRITICAL: 'Crítica',
-};
-const ROLE_LABELS_ES = {
-  AGENT: 'Agente',
-  SUPERVISOR: 'Supervisor',
-  ADMIN: 'Administrador',
-};
-const REQUEST_STATUS_LABELS_ES = {
-  PENDING: 'Pendiente',
-  APPROVED: 'Aprobada',
-  REJECTED: 'Rechazada',
-  RESOLVED: 'Resuelta',
-};
-
-function getCatalogLang() {
-  try {
-    return localStorage.getItem(CATALOG_LANG_KEY) === 'en' ? 'en' : 'es';
-  } catch (err) {
-    console.warn('No se pudo leer preferencia de idioma:', err);
-    return 'es';
-  }
-}
-
-function formatCatalogLabel(code, esMap) {
-  const raw = String(code ?? '');
-  if (getCatalogLang() === 'en') return raw;
-  return esMap[raw.toUpperCase()] || raw;
-}
-
-const formatStatusLabel = code => formatCatalogLabel(code, STATUS_LABELS_ES);
-const formatPriorityLabel = code => formatCatalogLabel(code, PRIORITY_LABELS_ES);
-const formatRoleLabel = code => formatCatalogLabel(code, ROLE_LABELS_ES);
-const formatRequestStatusLabel = code => formatCatalogLabel(code, REQUEST_STATUS_LABELS_ES);
-
-function refreshRoleSelectLabels() {
-  const roleSelect = document.getElementById('userRole');
-  if (!roleSelect) return;
-  Array.from(roleSelect.options).forEach(opt => {
-    opt.textContent = formatRoleLabel(opt.value);
-  });
-}
-
-function applyCatalogLang(lang) {
-  const effective = lang === 'en' ? 'en' : 'es';
-  try {
-    localStorage.setItem(CATALOG_LANG_KEY, effective);
-  } catch (err) {
-    console.warn('No se pudo guardar preferencia de idioma:', err);
-  }
-  const langSelect = document.getElementById('langSelectDrawer');
-  if (langSelect) langSelect.value = effective;
-  refreshRoleSelectLabels();
-  if (typeof refreshDynamicCatalogLabels === 'function') refreshDynamicCatalogLabels();
-  if (typeof refreshUsersLangUi === 'function') refreshUsersLangUi();
-}
 
 function escapeHtml(str) {
   return String(str ?? '')
@@ -109,10 +40,10 @@ function showNotice(msg) {
 }
 
 function validateBitacoraInput(text) {
-  if (text.length > 20000) return 'El contenido supera el límite de 20 000 caracteres.';
-  if (/<\/?[a-z!][^>]*>/i.test(text)) return 'No se permite HTML dentro de la bitácora.';
-  if (/(javascript|vbscript|data):/i.test(text)) return 'Se bloquean esquemas no permitidos en enlaces.';
-  if (/^\s*#{1,2}\s/m.test(text)) return 'No uses encabezados # ni ##; las secciones ya están definidas.';
+  if (text.length > 20000) return t('bit.maxLen');
+  if (/<\/?[a-z!][^>]*>/i.test(text)) return t('bit.noHtml');
+  if (/(javascript|vbscript|data):/i.test(text)) return t('bit.noScheme');
+  if (/^\s*#{1,2}\s/m.test(text)) return t('bit.noHeaders');
   return '';
 }
 
@@ -362,12 +293,14 @@ async function navigateToTicketsWithFilter(opts = {}) {
 
 document.addEventListener('DOMContentLoaded', () => {
   initThemePreference();
-  applyCatalogLang(getCatalogLang());
+  applyUiLang(getUiLang());
   applyTicketsViewMode(getSavedViewMode(TICKETS_VIEW_KEY));
   applyUsersViewMode(getSavedViewMode(USERS_VIEW_KEY));
 
-  document.getElementById('langSelectDrawer')?.addEventListener('change', (e) => {
-    applyCatalogLang(e.target.value);
+  ['langSelectAuth', 'langSelectDrawer'].forEach(id => {
+    document.getElementById(id)?.addEventListener('change', (e) => {
+      applyUiLang(e.target.value);
+    });
   });
 
   document.querySelectorAll('[data-tickets-view]').forEach(btn => {

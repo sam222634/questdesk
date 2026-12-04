@@ -2,20 +2,11 @@ let activeRecoveryType = 'PASSWORD';
 let activeRecoveryToken = '';
 let activeValidatedCredentialType = '';
 
-const RECOVERY_META = {
-  PASSWORD: {
-    title: 'Recuperar contraseña',
-    subtitle: 'Ingresa tu correo registrado para recibir un enlace de restablecimiento de contraseña.',
-  },
-  NFC_PIN: {
-    title: 'Recuperar PIN NFC',
-    subtitle: 'Ingresa tu correo registrado para recibir un enlace de actualización de PIN de tus tarjetas NFC activas.',
-  },
-  API_KEY: {
-    title: 'Recuperar API Key',
-    subtitle: 'Ingresa tu correo registrado para recibir un enlace de emisión de una nueva API Key.',
-  },
-};
+function getRecoveryMeta(type) {
+  if (type === 'NFC_PIN') return { title: t('rec.pin.title'), subtitle: t('rec.pin.sub') };
+  if (type === 'API_KEY') return { title: t('rec.key.title'), subtitle: t('rec.key.sub') };
+  return { title: t('rec.pwd.title'), subtitle: t('rec.pwd.sub') };
+}
 
 function getRecoverTokenFromUrl() {
   return new URLSearchParams(window.location.search).get('recover_token') || '';
@@ -49,8 +40,8 @@ function activateLoginTab(tabId) {
 }
 
 function openRecoveryRequestScreen(credentialType) {
-  activeRecoveryType = RECOVERY_META[credentialType] ? credentialType : 'PASSWORD';
-  const meta = RECOVERY_META[activeRecoveryType];
+  activeRecoveryType = ['PASSWORD', 'NFC_PIN', 'API_KEY'].includes(credentialType) ? credentialType : 'PASSWORD';
+  const meta = getRecoveryMeta(activeRecoveryType);
   document.getElementById('recoveryRequestTitle').textContent = meta.title;
   document.getElementById('recoveryRequestSubtitle').textContent = meta.subtitle;
 
@@ -101,11 +92,11 @@ function toggleRecoveryConfirmFields(credentialType) {
 
   const submitBtn = document.getElementById('btnRecoveryConfirmSubmit');
   if (credentialType === 'API_KEY') {
-    submitBtn.textContent = 'Generar nueva API Key';
+    submitBtn.textContent = t('rec.btnNewKey');
   } else if (credentialType === 'NFC_PIN') {
-    submitBtn.textContent = 'Actualizar PIN NFC';
+    submitBtn.textContent = t('rec.btnUpdatePin');
   } else {
-    submitBtn.textContent = 'Actualizar contraseña';
+    submitBtn.textContent = t('rec.btnUpdatePwd');
   }
 }
 
@@ -122,7 +113,7 @@ async function initRecoveryConfirmView(token) {
   showRecoveryNotice('recoveryConfirmNotice', null);
 
   const statusEl = document.getElementById('recoveryValidateStatus');
-  statusEl.textContent = 'Validando enlace de recuperación...';
+  statusEl.textContent = t('rec.validating');
 
   const res = await fetch('/?auth=recovery-validate', {
     method: 'POST',
@@ -131,15 +122,15 @@ async function initRecoveryConfirmView(token) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.valid) {
-    statusEl.textContent = 'No se pudo validar el enlace.';
-    showError(data.detail || 'El enlace de recuperación es inválido, ya fue usado o expiró.', 'recoveryConfirmError');
+    statusEl.textContent = t('rec.validateFail');
+    showError(data.detail || t('rec.validateInvalid'), 'recoveryConfirmError');
     return;
   }
 
   activeValidatedCredentialType = data.credential_type;
-  const meta = RECOVERY_META[activeValidatedCredentialType] || RECOVERY_META.PASSWORD;
+  const meta = getRecoveryMeta(activeValidatedCredentialType);
   document.getElementById('recoveryConfirmTitle').textContent = meta.title;
-  statusEl.textContent = `Cuenta verificada: ${data.display_name || 'Usuario'}.`;
+  statusEl.textContent = t('rec.verifiedAccount', { name: data.display_name || t('auth.tab.password') });
 
   toggleRecoveryConfirmFields(activeValidatedCredentialType);
   document.getElementById('formRecoveryConfirm').reset();
@@ -162,12 +153,9 @@ async function handleRecoveryEmailSubmit(e) {
   });
   const data = await res.json().catch(() => ({}));
   if (res.ok) {
-    showRecoveryNotice(
-      'recoveryRequestNotice',
-      data.detail || 'Si el correo corresponde a una cuenta activa, recibirás un enlace de recuperación.'
-    );
+    showRecoveryNotice('recoveryRequestNotice', data.detail || t('rec.emailSent'));
   } else {
-    showError(data.detail || 'No se pudo procesar la solicitud de recuperación.', 'recoveryRequestError');
+    showError(data.detail || t('rec.emailErr'), 'recoveryRequestError');
   }
 }
 
@@ -192,9 +180,9 @@ async function handleRecoveryAdminSubmit(e) {
   const data = await res.json().catch(() => ({}));
   if (res.ok) {
     document.getElementById('formRecoveryAdmin').reset();
-    showRecoveryNotice('recoveryRequestNotice', data.detail || 'Tu solicitud fue enviada al administrador.');
+    showRecoveryNotice('recoveryRequestNotice', data.detail || t('rec.adminSent'));
   } else {
-    showError(data.detail || 'No se pudo enviar la solicitud al administrador.', 'recoveryRequestError');
+    showError(data.detail || t('rec.adminErr'), 'recoveryRequestError');
   }
 }
 
@@ -209,7 +197,7 @@ async function handleRecoveryConfirmSubmit(e) {
     const newVal = document.getElementById('recConfirmNewPassword').value;
     const confVal = document.getElementById('recConfirmRepeatPassword').value;
     if (newVal !== confVal) {
-      showError('Las contraseñas ingresadas no coinciden.', 'recoveryConfirmError');
+      showError(t('rec.pwdMismatch'), 'recoveryConfirmError');
       return;
     }
     payload.new_value = newVal;
@@ -218,11 +206,11 @@ async function handleRecoveryConfirmSubmit(e) {
     const newVal = document.getElementById('recConfirmNewPin').value.trim();
     const confVal = document.getElementById('recConfirmRepeatPin').value.trim();
     if (!/^[0-9]{4,8}$/.test(newVal)) {
-      showError('El nuevo PIN debe tener entre 4 y 8 dígitos numéricos.', 'recoveryConfirmError');
+      showError(t('rec.pinInvalid'), 'recoveryConfirmError');
       return;
     }
     if (newVal !== confVal) {
-      showError('Los PIN ingresados no coinciden.', 'recoveryConfirmError');
+      showError(t('rec.pinMismatch'), 'recoveryConfirmError');
       return;
     }
     payload.new_value = newVal;
@@ -238,13 +226,13 @@ async function handleRecoveryConfirmSubmit(e) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    showError(data.detail || 'No se pudo completar la recuperación.', 'recoveryConfirmError');
+    showError(data.detail || t('rec.confirmErr'), 'recoveryConfirmError');
     return;
   }
 
   document.getElementById('formRecoveryConfirm').reset();
   document.getElementById('formRecoveryConfirm').style.display = 'none';
-  showRecoveryNotice('recoveryConfirmNotice', data.detail || 'Credencial actualizada correctamente.');
+  showRecoveryNotice('recoveryConfirmNotice', data.detail || t('rec.confirmOk'));
 
   if (data.new_api_key) {
     document.getElementById('recConfirmApiKeyValue').textContent = data.new_api_key;
@@ -267,7 +255,7 @@ async function handleLogin(e) {
     document.getElementById('loginForm').reset();
     await checkSession();
   } else {
-    showError(data.detail || 'Credencial inválida o revocada.', 'loginError');
+    showError(data.detail || t('auth.invalidCred'), 'loginError');
   }
 }
 
@@ -288,7 +276,7 @@ async function handlePasswordLogin(e) {
     document.getElementById('loginPasswordForm').reset();
     await checkSession();
   } else {
-    showError(data.detail || 'Usuario o contraseña incorrectos.', 'loginError');
+    showError(data.detail || t('auth.invalidUserPass'), 'loginError');
   }
 }
 
@@ -309,32 +297,32 @@ async function handleNfcLogin(e) {
     document.getElementById('loginNfcForm').reset();
     await checkSession();
   } else {
-    showError(data.detail || 'Tarjeta NFC o PIN inválido.', 'loginError');
+    showError(data.detail || t('auth.invalidNfc'), 'loginError');
   }
 }
 
 async function readWebNfcToken() {
   if (!('NDEFReader' in window)) {
-    showError('Este navegador no soporta lectura Web NFC.', 'loginError');
+    showError(t('auth.noWebNfc'), 'loginError');
     return;
   }
   try {
     const reader = new NDEFReader();
     await reader.scan();
-    showRecoveryNotice('loginNotice', 'Acerca la tarjeta NFC al dispositivo...');
+    showRecoveryNotice('loginNotice', t('auth.nfcPrompt'));
     reader.onreading = (event) => {
       for (const record of event.message.records) {
         if (record.recordType === 'text') {
           const decoded = new TextDecoder(record.encoding || 'utf-8').decode(record.data);
           document.getElementById('loginNfcToken').value = decoded.trim();
-          showRecoveryNotice('loginNotice', 'Tarjeta NFC leída. Ingresa tu PIN.');
+          showRecoveryNotice('loginNotice', t('auth.nfcReadOk'));
           document.getElementById('loginNfcPin').focus();
           break;
         }
       }
     };
   } catch (err) {
-    showError(`No se pudo iniciar la lectura NFC: ${err.message || err}`, 'loginError');
+    showError(t('auth.nfcReadErr', { err: err.message || err }), 'loginError');
   }
 }
 
@@ -345,7 +333,7 @@ async function handleChangePassword(e) {
   const newPassword = document.getElementById('newPasswordInput').value;
   const confirmPassword = document.getElementById('confirmNewPasswordInput').value;
   if (newPassword !== confirmPassword) {
-    showError('La nueva contraseña y su confirmación no coinciden.', 'changePasswordError');
+    showError(t('modal.pwdMismatch'), 'changePasswordError');
     return;
   }
 
@@ -363,16 +351,30 @@ async function handleChangePassword(e) {
       await handleExpiredSession();
       return;
     }
-    showError(err.detail || 'Contraseña actual incorrecta.', 'changePasswordError');
+    showError(err.detail || t('modal.currentPwdErr'), 'changePasswordError');
     return;
   }
   const data = await res.json().catch(() => ({}));
   if (res.ok) {
     document.getElementById('formChangePassword').reset();
     document.getElementById('modalChangePassword').style.display = 'none';
-    showNotice('Contraseña guardada correctamente.');
+    showNotice(t('modal.pwdSaved'));
   } else {
-    showError(data.detail || 'No se pudo guardar la contraseña.', 'changePasswordError');
+    showError(data.detail || t('modal.pwdSaveErr'), 'changePasswordError');
+  }
+}
+
+function refreshAuthLangUi() {
+  const reqVisible = document.getElementById('recoveryRequestScreen')?.style.display !== 'none';
+  if (reqVisible) {
+    const meta = getRecoveryMeta(activeRecoveryType);
+    document.getElementById('recoveryRequestTitle').textContent = meta.title;
+    document.getElementById('recoveryRequestSubtitle').textContent = meta.subtitle;
+  }
+  if (activeValidatedCredentialType) {
+    const meta = getRecoveryMeta(activeValidatedCredentialType);
+    document.getElementById('recoveryConfirmTitle').textContent = meta.title;
+    toggleRecoveryConfirmFields(activeValidatedCredentialType);
   }
 }
 
@@ -400,7 +402,7 @@ document.getElementById('btnCopyRecoveredKey')?.addEventListener('click', async 
   if (!val || !navigator.clipboard) return;
   try {
     await navigator.clipboard.writeText(val);
-    document.getElementById('btnCopyRecoveredKey').textContent = 'Clave copiada';
+    document.getElementById('btnCopyRecoveredKey').textContent = t('rec.copiedKey');
   } catch (err) {
     console.warn('No se pudo copiar la clave:', err);
   }

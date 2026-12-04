@@ -23,56 +23,24 @@ function clearClientState() {
   activePresetFilter = null;
   lastActivityResetMs = 0;
 
-  [
-    'ticketsCardsGrid',
-    'ticketsTableBody',
-    'bitacoraSections',
-    'workLogsContainer',
-    'auditLogsContainer',
-    'quickStatusActions',
-    'queueDistribution',
-    'usersCardsGrid',
-    'usersAdminTableBody',
-    'deletionRequestsList',
-    'recoveryRequestsList',
-  ].forEach(id => {
+  ['ticketsCardsGrid', 'ticketsTableBody', 'bitacoraSections', 'workLogsContainer', 'auditLogsContainer',
+    'quickStatusActions', 'queueDistribution', 'usersCardsGrid', 'usersAdminTableBody',
+    'deletionRequestsList', 'recoveryRequestsList'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.innerHTML = '';
   });
 
-  [
-    'ticketForm',
-    'formChangeStatus',
-    'formDelegateTicket',
-    'formAddWorkLog',
-    'loginForm',
-    'loginPasswordForm',
-    'loginNfcForm',
-    'formChangePassword',
-    'formEditBitacora',
-    'formUserCreateEdit',
-  ].forEach(id => {
-    document.getElementById(id)?.reset();
-  });
+  ['ticketForm', 'formChangeStatus', 'formDelegateTicket', 'formAddWorkLog', 'loginForm',
+    'loginPasswordForm', 'loginNfcForm', 'formChangePassword', 'formEditBitacora', 'formUserCreateEdit'
+  ].forEach(id => document.getElementById(id)?.reset());
 
-  [
-    'modalNewTicket',
-    'modalChangePassword',
-    'modalEditBitacora',
-    'modalUserKeys',
-    'modalUserNfc',
-    'modalUserForm',
-  ].forEach(id => {
+  ['modalNewTicket', 'modalChangePassword', 'modalEditBitacora', 'modalUserKeys', 'modalUserNfc',
+    'modalUserForm', 'btnNavUsersTop', 'btnNavUsersDrawer', 'btnOpenNewTicket'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = 'none';
   });
 
   setPendingCountBadges(0, 0, false, false);
-
-  ['btnNavUsersTop', 'btnNavUsersDrawer', 'btnOpenNewTicket'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.style.display = 'none';
-  });
 
   if (typeof closeUserMenu === 'function') closeUserMenu();
 
@@ -118,7 +86,7 @@ function populateUserIdentityUi(user) {
   document.getElementById('drawerDisplayName').textContent = user.display_name || user.username;
   document.getElementById('drawerUsername').textContent = `@${user.username}`;
   document.getElementById('drawerRole').textContent = formatRoleLabel(user.role);
-  document.getElementById('drawerEmail').textContent = user.email || 'Sin correo registrado';
+  document.getElementById('drawerEmail').textContent = user.email || t('menu.noEmail');
 
   const canManage = user.role === 'ADMIN' || user.can_manage_users === true;
   document.getElementById('btnNavUsersTop').style.display = canManage ? '' : 'none';
@@ -161,7 +129,7 @@ async function checkSession(expiredNotice = false) {
   document.getElementById('recoveryConfirmScreen').style.display = 'none';
   document.getElementById('loginScreen').style.display = 'grid';
   if (data.expired || expiredNotice) {
-    showError('Tu sesión se cerró por inactividad.', 'loginError');
+    showError(t('auth.idleClosed'), 'loginError');
   }
 }
 
@@ -195,19 +163,19 @@ function populateCatalogSelects() {
   const queueOptions = catalogs.queues.map(q =>
     `<option value="${escapeHtml(q.slug)}">${escapeHtml(q.name)} (${escapeHtml(q.prefix)})</option>`
   ).join('');
-  preserveSelect('filterQueue', '<option value="">Todas las áreas</option>' + queueOptions);
+  preserveSelect('filterQueue', `<option value="">${escapeHtml(t('tickets.allAreas'))}</option>` + queueOptions);
   preserveSelect('queue_slug', queueOptions);
 
   const statusOptions = catalogs.statuses.map(s =>
     `<option value="${escapeHtml(s.name)}">${escapeHtml(formatStatusLabel(s.name))}</option>`
   ).join('');
-  preserveSelect('filterStatus', '<option value="">Todos los estados</option>' + statusOptions);
+  preserveSelect('filterStatus', `<option value="">${escapeHtml(t('tickets.allStatuses'))}</option>` + statusOptions);
   preserveSelect('manageStatusSelect', statusOptions);
 
   const prioOptions = catalogs.priorities.map(p =>
     `<option value="${escapeHtml(p.name)}">${escapeHtml(formatPriorityLabel(p.name))}</option>`
   ).join('');
-  preserveSelect('filterPriority', '<option value="">Todas las prioridades</option>' + prioOptions);
+  preserveSelect('filterPriority', `<option value="">${escapeHtml(t('tickets.allPriorities'))}</option>` + prioOptions);
   preserveSelect('priority_name', prioOptions, 'MEDIUM');
 
   const userOptions = catalogs.users.map(u =>
@@ -221,8 +189,8 @@ function populateCatalogSelects() {
   preserveSelect(
     'newTicketAssignee',
     enterprise
-      ? '<option value="" disabled selected>Selecciona un responsable</option>' + userOptions
-      : '<option value="">Asignarme a mí</option>' + userOptions
+      ? `<option value="" disabled selected>${escapeHtml(t('modal.selectAssignee'))}</option>` + userOptions
+      : `<option value="">${escapeHtml(t('modal.assignToMe'))}</option>` + userOptions
   );
   document.getElementById('btnOpenNewTicket').style.display = catalogs.can_create ? '' : 'none';
 }
@@ -250,7 +218,7 @@ function updateDashboardKPIs(summary) {
   const distContainer = document.getElementById('queueDistribution');
   const byQueue = Array.isArray(s.by_queue) ? s.by_queue : [];
   if (!byQueue.length) {
-    distContainer.innerHTML = '<div class="mut sm">Sin distribución por área registrada.</div>';
+    distContainer.innerHTML = `<div class="mut sm">${escapeHtml(t('summary.noQueues'))}</div>`;
     return;
   }
   const maxCount = Math.max(1, ...byQueue.map(q => Number(q.count || 0)));
@@ -293,10 +261,10 @@ async function refreshPendingRequestBadges() {
   setPendingCountBadges(delPending, recPending, canManage, isAdmin);
 }
 
-const PRESET_FILTER_LABELS = {
-  NEW_OR_ASSIGNED: 'Nuevos / Asignados',
-  HIGH_OR_CRITICAL: 'Alta prioridad',
-  RESOLVED_OR_CLOSED: 'Resueltos / Cerrados',
+const PRESET_FILTER_KEYS = {
+  NEW_OR_ASSIGNED: 'summary.kpiNew',
+  HIGH_OR_CRITICAL: 'summary.kpiHighPrio',
+  RESOLVED_OR_CLOSED: 'summary.kpiResolved',
 };
 
 function renderTicketsTable() {
@@ -304,77 +272,77 @@ function renderTicketsTable() {
   const statusVal = document.getElementById('filterStatus').value;
   const prioVal = document.getElementById('filterPriority').value;
 
-  const filtered = allTickets.filter(t => {
-    if (activePresetFilter === 'NEW_OR_ASSIGNED' && !['NEW', 'ASSIGNED'].includes(t.status_name)) {
+  const filtered = allTickets.filter(tkt => {
+    if (activePresetFilter === 'NEW_OR_ASSIGNED' && !['NEW', 'ASSIGNED'].includes(tkt.status_name)) {
       return false;
     }
-    if (activePresetFilter === 'RESOLVED_OR_CLOSED' && !t.is_closed && !['RESOLVED', 'CLOSED'].includes(t.status_name)) {
+    if (activePresetFilter === 'RESOLVED_OR_CLOSED' && !tkt.is_closed && !['RESOLVED', 'CLOSED'].includes(tkt.status_name)) {
       return false;
     }
-    if (activePresetFilter === 'HIGH_OR_CRITICAL' && !['HIGH', 'CRITICAL'].includes(t.priority_name)) {
+    if (activePresetFilter === 'HIGH_OR_CRITICAL' && !['HIGH', 'CRITICAL'].includes(tkt.priority_name)) {
       return false;
     }
-    if (statusVal && t.status_name !== statusVal) {
+    if (statusVal && tkt.status_name !== statusVal) {
       return false;
     }
-    if (prioVal && t.priority_name !== prioVal) {
+    if (prioVal && tkt.priority_name !== prioVal) {
       return false;
     }
     if (!search) return true;
     return (
-      String(t.ticket_code).toLowerCase().includes(search) ||
-      String(t.title).toLowerCase().includes(search) ||
-      String(t.assignee_display_name || '').toLowerCase().includes(search)
+      String(tkt.ticket_code).toLowerCase().includes(search) ||
+      String(tkt.title).toLowerCase().includes(search) ||
+      String(tkt.assignee_display_name || '').toLowerCase().includes(search)
     );
   });
 
-  const presetSuffix = activePresetFilter && PRESET_FILTER_LABELS[activePresetFilter]
-    ? ` · Filtro rápido: ${PRESET_FILTER_LABELS[activePresetFilter]}`
-    : '';
-  document.getElementById('ticketsCount').textContent = `${filtered.length} registros${presetSuffix}`;
+  document.getElementById('ticketsCount').textContent = activePresetFilter && PRESET_FILTER_KEYS[activePresetFilter]
+    ? t('tickets.countPreset', { count: filtered.length, preset: t(PRESET_FILTER_KEYS[activePresetFilter]) })
+    : t('tickets.count', { count: filtered.length });
   const tbody = document.getElementById('ticketsTableBody');
   const cardsGrid = document.getElementById('ticketsCardsGrid');
   if (!filtered.length) {
-    tbody.innerHTML = '<tr><td colspan="8" class="mut">No hay tickets que coincidan con los filtros actuales.</td></tr>';
+    const emptyMsg = escapeHtml(t('tickets.empty'));
+    tbody.innerHTML = `<tr><td colspan="8" class="mut">${emptyMsg}</td></tr>`;
     if (cardsGrid) {
-      cardsGrid.innerHTML = '<div class="card pad mut">No hay tickets que coincidan con los filtros actuales.</div>';
+      cardsGrid.innerHTML = `<div class="card pad mut">${emptyMsg}</div>`;
     }
     return;
   }
 
-  tbody.innerHTML = filtered.map(t => {
-    const code = escapeHtml(t.ticket_code);
+  tbody.innerHTML = filtered.map(tkt => {
+    const code = escapeHtml(tkt.ticket_code);
     return `
       <tr class="clk" data-ticket-code="${code}">
         <td class="mono">${code}</td>
-        <td class="wrap-cell"><strong>${escapeHtml(t.title)}</strong></td>
-        <td>${escapeHtml(t.queue_name)}</td>
-        <td><span class="badge b-${escapeHtml(t.priority_name)}">${escapeHtml(formatPriorityLabel(t.priority_name))}</span></td>
-        <td><span class="badge b-${escapeHtml(t.status_name)}">${escapeHtml(formatStatusLabel(t.status_name))}</span></td>
-        <td>${escapeHtml(t.assignee_display_name || '-')}</td>
-        <td class="mono">${Number(t.estimated_points)}</td>
-        <td class="mono">${Number(t.total_minutes)} min</td>
+        <td class="wrap-cell"><strong>${escapeHtml(tkt.title)}</strong></td>
+        <td>${escapeHtml(tkt.queue_name)}</td>
+        <td><span class="badge b-${escapeHtml(tkt.priority_name)}">${escapeHtml(formatPriorityLabel(tkt.priority_name))}</span></td>
+        <td><span class="badge b-${escapeHtml(tkt.status_name)}">${escapeHtml(formatStatusLabel(tkt.status_name))}</span></td>
+        <td>${escapeHtml(tkt.assignee_display_name || '-')}</td>
+        <td class="mono">${Number(tkt.estimated_points)}</td>
+        <td class="mono">${Number(tkt.total_minutes)} min</td>
       </tr>`;
   }).join('');
 
   if (cardsGrid) {
-    cardsGrid.innerHTML = filtered.map(t => {
-      const code = escapeHtml(t.ticket_code);
+    cardsGrid.innerHTML = filtered.map(tkt => {
+      const code = escapeHtml(tkt.ticket_code);
       return `
         <article class="item-card clk" data-ticket-code="${code}">
           <div class="row">
             <span class="mono mut">${code}</span>
             <span class="sp"></span>
-            <span class="badge b-${escapeHtml(t.priority_name)}">${escapeHtml(formatPriorityLabel(t.priority_name))}</span>
-            <span class="badge b-${escapeHtml(t.status_name)}">${escapeHtml(formatStatusLabel(t.status_name))}</span>
+            <span class="badge b-${escapeHtml(tkt.priority_name)}">${escapeHtml(formatPriorityLabel(tkt.priority_name))}</span>
+            <span class="badge b-${escapeHtml(tkt.status_name)}">${escapeHtml(formatStatusLabel(tkt.status_name))}</span>
           </div>
-          <div style="font-weight:600;">${escapeHtml(t.title)}</div>
+          <div style="font-weight:600;">${escapeHtml(tkt.title)}</div>
           <div class="row sm mut">
-            <span>${escapeHtml(t.queue_name)}</span>
+            <span>${escapeHtml(tkt.queue_name)}</span>
             <span>·</span>
-            <span>${escapeHtml(t.assignee_display_name || 'Sin asignar')}</span>
+            <span>${escapeHtml(tkt.assignee_display_name || t('tickets.unassigned'))}</span>
             <span class="sp"></span>
-            <span class="mono">${Number(t.estimated_points)} pts · ${Number(t.total_minutes)} min</span>
+            <span class="mono">${Number(tkt.estimated_points)} pts · ${Number(tkt.total_minutes)} min</span>
           </div>
         </article>`;
     }).join('');
@@ -406,11 +374,11 @@ async function loadTickets() {
   ]);
 
   if (!summaryRes.ok) {
-    showError(summaryData.detail || 'No se pudo consultar el resumen operativo.');
+    showError(summaryData.detail || t('summary.err'));
     return;
   }
   if (!ticketsRes.ok) {
-    showError(ticketsData.detail || 'No se pudo consultar la lista de tickets.');
+    showError(ticketsData.detail || t('tickets.err'));
     return;
   }
 
@@ -429,11 +397,11 @@ function renderBitacoraSections(sections, canEdit) {
   container.innerHTML = currentBitacoraSections.map(s => {
     const key = escapeHtml(s.key);
     const editBtn = (canEdit && s.editable)
-      ? `<button type="button" data-edit-section="${key}">Editar</button>`
+      ? `<button type="button" data-edit-section="${key}">${escapeHtml(t('detail.edit'))}</button>`
       : '';
     const emptyHint = s.content && s.content.trim()
       ? `<div class="md-preview" style="margin-top:6px;">${renderMarkdownPreview(s.content)}</div>`
-      : '<div class="mut sm" style="margin-top:6px;">Sin contenido registrado.</div>';
+      : `<div class="mut sm" style="margin-top:6px;">${escapeHtml(t('detail.noSectionContent'))}</div>`;
     return `
       <section class="sec" style="margin-top:0;">
         <div class="row">
@@ -462,7 +430,7 @@ async function selectTicket(code, openView = true) {
 
   if (!detailRes.ok) {
     const err = await detailRes.json().catch(() => ({}));
-    showError(err.detail || 'No se pudo abrir el ticket seleccionado.');
+    showError(err.detail || t('detail.openErr'));
     return;
   }
 
@@ -480,8 +448,13 @@ async function selectTicket(code, openView = true) {
   prBadge.className = `badge b-${detail.priority_name}`;
 
   document.getElementById('detailTitle').textContent = detail.title;
-  document.getElementById('detailMetaBar').textContent =
-    `Área: ${detail.queue_name} · Responsable: ${detail.assignee_display_name} (${detail.assignee_username}) · Esfuerzo: ${detail.estimated_points} pts · Tiempo acumulado: ${detail.total_minutes} min`;
+  document.getElementById('detailMetaBar').textContent = t('detail.meta', {
+    queue: detail.queue_name,
+    name: detail.assignee_display_name,
+    user: detail.assignee_username,
+    pts: detail.estimated_points,
+    min: detail.total_minutes,
+  });
 
   const canEdit = detail.can_edit === true;
   document.getElementById('readOnlyNotice').style.display = canEdit ? 'none' : 'block';
@@ -511,7 +484,7 @@ async function selectTicket(code, openView = true) {
 
   const returnBtn = document.getElementById('btnReturnDelegator');
   if (canEdit && detail.last_delegator && !detail.is_closed) {
-    returnBtn.textContent = `Devolver a ${detail.last_delegator.display_name}`;
+    returnBtn.textContent = t('detail.returnBtn', { name: detail.last_delegator.display_name });
     returnBtn.style.display = 'block';
     returnBtn.disabled = false;
   } else {
@@ -521,10 +494,10 @@ async function selectTicket(code, openView = true) {
   const quickActions = document.getElementById('quickStatusActions');
   quickActions.innerHTML = '';
   if (canEdit && detail.status_name !== 'IN_PROGRESS' && !detail.is_closed) {
-    quickActions.innerHTML += '<button type="button" data-quick-status="IN_PROGRESS">En progreso</button>';
+    quickActions.innerHTML += `<button type="button" data-quick-status="IN_PROGRESS">${escapeHtml(t('detail.startProgress'))}</button>`;
   }
   if (canEdit && !detail.is_closed) {
-    quickActions.innerHTML += '<button type="button" class="pri" data-quick-status="RESOLVED">Resolver</button>';
+    quickActions.innerHTML += `<button type="button" class="pri" data-quick-status="RESOLVED">${escapeHtml(t('detail.resolve'))}</button>`;
   }
 
   document.getElementById('manageStatusSelect').value = detail.status_name;
@@ -534,21 +507,21 @@ async function selectTicket(code, openView = true) {
   document.getElementById('workLogsContainer').innerHTML = workLogs.length
     ? workLogs.map(w => `
         <div class="log-item">
-          <strong>${w.duration_minutes != null ? `${Number(w.duration_minutes)} min` : 'En curso'}</strong>
+          <strong>${w.duration_minutes != null ? `${Number(w.duration_minutes)} min` : escapeHtml(t('detail.inProgress'))}</strong>
           <span class="mut sm"> · ${escapeHtml(w.started_at)}</span>
           <div>${escapeHtml(w.notes || '')}</div>
         </div>`).join('')
-    : '<div class="mut sm">Sin sesiones registradas.</div>';
+    : `<div class="mut sm">${escapeHtml(t('detail.noWorkLogs'))}</div>`;
 
   const auditLogs = Array.isArray(detail.audit_logs) ? detail.audit_logs : [];
   document.getElementById('auditLogsContainer').innerHTML = auditLogs.length
     ? auditLogs.map(a => `
         <div class="log-item">
-          <strong>${escapeHtml(a.action)}</strong> por <span class="mono">${escapeHtml(a.actor)}</span>
+          <strong>${escapeHtml(a.action)}</strong> · <span class="mono">${escapeHtml(a.actor)}</span>
           <span class="mut sm">(${escapeHtml(a.created_at)})</span>
           <div class="mono mut sm">${escapeHtml(JSON.stringify(a.new_value || {}))}</div>
         </div>`).join('')
-    : '<div class="mut sm">Sin eventos de auditoría.</div>';
+    : `<div class="mut sm">${escapeHtml(t('detail.noAudit'))}</div>`;
 
   if (openView) {
     showAppView('detail');
@@ -560,7 +533,7 @@ function openBitacoraEditor(sectionKey) {
   if (!section) return;
   showError(null, 'editBitacoraError');
   document.getElementById('editBitacoraKey').value = section.key;
-  document.getElementById('editBitacoraTitle').textContent = `Editar: ${section.title}`;
+  document.getElementById('editBitacoraTitle').textContent = t('detail.editSectionTitle', { title: section.title });
   document.getElementById('editBitacoraMode').value = 'replace';
   const textarea = document.getElementById('editBitacoraContent');
   textarea.value = section.content || '';
@@ -591,10 +564,10 @@ async function submitBitacoraSection(e) {
   if (res.expired) return;
   if (res.ok) {
     document.getElementById('modalEditBitacora').style.display = 'none';
-    showNotice(`Sección guardada en ${selectedTicketCode}.`);
+    showNotice(t('detail.sectionSaved', { code: selectedTicketCode }));
     await selectTicket(selectedTicketCode, false);
   } else {
-    showError(res.data.detail || 'No se pudo guardar la sección.', 'editBitacoraError');
+    showError(res.data.detail || t('detail.sectionErr'), 'editBitacoraError');
   }
 }
 
@@ -617,11 +590,11 @@ async function createTicket(e) {
   if (res.ok) {
     document.getElementById('ticketForm').reset();
     document.getElementById('modalNewTicket').style.display = 'none';
-    showNotice(`Ticket ${res.data.ticket_code} creado.`);
+    showNotice(t('detail.createdOk', { code: res.data.ticket_code }));
     await loadTickets();
     await selectTicket(res.data.ticket_code, true);
   } else {
-    showError(res.data.detail || 'No se pudo crear el ticket.');
+    showError(res.data.detail || t('detail.createErr'));
   }
 }
 
@@ -634,10 +607,10 @@ async function changeStatus(statusName, notes = null) {
   });
   if (res.expired) return;
   if (res.ok) {
-    showNotice(`Estado de ${selectedTicketCode} actualizado a ${statusName}.`);
+    showNotice(t('detail.statusOk', { code: selectedTicketCode, status: formatStatusLabel(statusName) }));
     await loadTickets();
   } else {
-    showError(res.data.detail || 'No se pudo actualizar el estado.');
+    showError(res.data.detail || t('detail.statusErr'));
   }
 }
 
@@ -651,10 +624,10 @@ async function assignTicket(targetUuid, notes) {
   if (res.expired) return;
   if (res.ok) {
     document.getElementById('delegateNotes').value = '';
-    showNotice(`Ticket ${selectedTicketCode} asignado a ${res.data.new_assignee_display_name}.`);
+    showNotice(t('detail.assignOk', { code: selectedTicketCode, name: res.data.new_assignee_display_name }));
     await loadTickets();
   } else {
-    showError(res.data.detail || 'No se pudo delegar el ticket.');
+    showError(res.data.detail || t('detail.assignErr'));
   }
 }
 
@@ -670,10 +643,10 @@ async function addWorkLog(e) {
   if (res.expired) return;
   if (res.ok) {
     document.getElementById('workLogNotes').value = '';
-    showNotice(`Tiempo registrado en ${selectedTicketCode}.`);
+    showNotice(t('detail.workOk', { code: selectedTicketCode }));
     await loadTickets();
   } else {
-    showError(res.data.detail || 'No se pudo registrar la sesión.');
+    showError(res.data.detail || t('detail.workErr'));
   }
 }
 
@@ -695,9 +668,8 @@ function refreshDynamicCatalogLabels() {
   populateUserIdentityUi(currentUser);
   populateCatalogSelects();
   renderTicketsTable();
-  if (lastTicketDetail) {
-    document.getElementById('detailStatusBadge').textContent = formatStatusLabel(lastTicketDetail.status_name);
-    document.getElementById('detailPrioBadge').textContent = formatPriorityLabel(lastTicketDetail.priority_name);
+  if (currentAppView === 'detail' && selectedTicketCode) {
+    selectTicket(selectedTicketCode, false);
   }
 }
 
@@ -789,7 +761,7 @@ document.getElementById('formDelegateTicket')?.addEventListener('submit', (e) =>
 
 document.getElementById('btnReturnDelegator')?.addEventListener('click', () => {
   if (lastTicketDetail?.last_delegator?.user_uuid) {
-    assignTicket(lastTicketDetail.last_delegator.user_uuid, 'Devuelto al asignador anterior');
+    assignTicket(lastTicketDetail.last_delegator.user_uuid, t('detail.returnNote'));
   }
 });
 

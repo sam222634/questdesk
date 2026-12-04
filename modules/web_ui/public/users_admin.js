@@ -30,7 +30,7 @@ function showGeneratedSecret(label, value, copyValue = '') {
 
   lastGeneratedSecretValue = copyValue || value;
   textEl.textContent = `${label}: ${value}`;
-  if (copyBtn) copyBtn.textContent = 'Copiar valor generado';
+  if (copyBtn) copyBtn.textContent = t('users.copySecret');
   box.style.display = 'block';
 }
 
@@ -45,7 +45,7 @@ function activateUsersTab(tabId) {
 
 function resetUserForm() {
   document.getElementById('editUserUuid').value = '';
-  document.getElementById('userFormTitle').textContent = 'Nuevo usuario';
+  document.getElementById('userFormTitle').textContent = t('users.newTitle');
   document.getElementById('userUsername').value = '';
   document.getElementById('userUsername').disabled = false;
   document.getElementById('userFirstName').value = '';
@@ -68,7 +68,7 @@ function renderSupervisorSelect() {
   const editingUuid = document.getElementById('editUserUuid').value;
   const currentVal = select.value;
   const activeUsers = adminUsersCache.filter(u => u.is_active && u.user_uuid !== editingUuid);
-  select.innerHTML = '<option value="">Sin supervisor</option>' +
+  select.innerHTML = `<option value="">${escapeHtml(t('users.noManager'))}</option>` +
     activeUsers.map(u => `<option value="${escapeHtml(u.user_uuid)}">${escapeHtml(u.display_name)} (${escapeHtml(formatRoleLabel(u.role))})</option>`).join('');
   if (currentVal && activeUsers.some(u => u.user_uuid === currentVal)) {
     select.value = currentVal;
@@ -89,8 +89,9 @@ function renderUsersAdminTable() {
   const tbody = document.getElementById('usersAdminTableBody');
   const cardsGrid = document.getElementById('usersCardsGrid');
   if (!adminUsersCache.length) {
-    tbody.innerHTML = '<tr><td colspan="7" class="mut">Sin usuarios registrados.</td></tr>';
-    if (cardsGrid) cardsGrid.innerHTML = '<div class="card pad mut">Sin usuarios registrados.</div>';
+    const emptyMsg = escapeHtml(t('users.empty'));
+    tbody.innerHTML = `<tr><td colspan="7" class="mut">${emptyMsg}</td></tr>`;
+    if (cardsGrid) cardsGrid.innerHTML = `<div class="card pad mut">${emptyMsg}</div>`;
     return;
   }
   const isAdmin = isAdminUser();
@@ -105,28 +106,30 @@ function renderUsersAdminTable() {
 
     let actionBtns = '';
     if (canModifyTarget) {
-      actionBtns += `<button type="button" data-user-edit="${uuid}">Editar</button> `;
-      actionBtns += `<button type="button" data-user-keys="${uuid}" data-user-name="${uname}">Llaves</button> `;
-      actionBtns += `<button type="button" data-user-nfc="${uuid}" data-user-name="${uname}">NFC</button> `;
+      actionBtns += `<button type="button" data-user-edit="${uuid}">${escapeHtml(t('users.edit'))}</button> `;
+      actionBtns += `<button type="button" data-user-keys="${uuid}" data-user-name="${uname}">${escapeHtml(t('users.keys'))}</button> `;
+      actionBtns += `<button type="button" data-user-nfc="${uuid}" data-user-name="${uname}">${escapeHtml(t('users.nfc'))}</button> `;
       if (u.is_active) {
-        actionBtns += `<button type="button" data-user-reset="${uuid}" data-user-name="${uname}">Enlace</button> `;
+        actionBtns += `<button type="button" data-user-reset="${uuid}" data-user-name="${uname}">${escapeHtml(t('users.link'))}</button> `;
       }
     }
     if (isAdmin && u.is_locked) {
-      actionBtns += `<button type="button" class="pri" data-user-unlock="${uuid}" data-user-name="${uname}">Desbloquear</button> `;
+      actionBtns += `<button type="button" class="pri" data-user-unlock="${uuid}" data-user-name="${uname}">${escapeHtml(t('users.unlock'))}</button> `;
     }
     if (u.is_active && !isSelf) {
       if (isAdmin) {
-        actionBtns += `<button type="button" class="dng" data-user-deactivate="${uuid}" data-user-name="${uname}">Desactivar</button>`;
+        actionBtns += `<button type="button" class="dng" data-user-deactivate="${uuid}" data-user-name="${uname}">${escapeHtml(t('users.deactivate'))}</button>`;
       } else if (!isTargetAdmin) {
-        actionBtns += `<button type="button" class="dng" data-user-req-del="${uuid}" data-user-name="${uname}">Solicitar baja</button>`;
+        actionBtns += `<button type="button" class="dng" data-user-req-del="${uuid}" data-user-name="${uname}">${escapeHtml(t('users.reqDel'))}</button>`;
       }
     }
 
-    const permTag = u.can_manage_users && u.role !== 'ADMIN' ? ' · Gestor' : '';
+    const permTag = u.can_manage_users && u.role !== 'ADMIN' ? ` · ${escapeHtml(t('users.managerTag'))}` : '';
     const statusBadge = u.is_locked
-      ? '<span class="badge b-BLOCKED">Bloqueado</span>'
-      : (u.is_active ? '<span class="badge b-RESOLVED">Activo</span>' : '<span class="badge">Inactivo</span>');
+      ? `<span class="badge b-BLOCKED">${escapeHtml(t('users.locked'))}</span>`
+      : (u.is_active
+        ? `<span class="badge b-RESOLVED">${escapeHtml(t('users.active'))}</span>`
+        : `<span class="badge">${escapeHtml(t('users.inactive'))}</span>`);
 
     cardsHtml.push(`
       <article class="item-card">
@@ -140,11 +143,11 @@ function renderUsersAdminTable() {
           <span>·</span>
           <span class="badge">${escapeHtml(formatRoleLabel(u.role))}${permTag}</span>
           <span>·</span>
-          <span class="mono">${Number(u.active_keys_count || 0)} llaves</span>
+          <span class="mono">${escapeHtml(t('users.keysCount', { count: Number(u.active_keys_count || 0) }))}</span>
         </div>
         ${u.email ? `<div class="sm mut">${escapeHtml(u.email)}</div>` : ''}
-        <div class="sm mut">Supervisor: ${escapeHtml(u.manager_display_name || '-')}</div>
-        <div class="row" style="gap:6px;margin-top:4px;">${actionBtns || '<span class="mut sm">Protegido</span>'}</div>
+        <div class="sm mut">${escapeHtml(t('users.managerPrefix', { name: u.manager_display_name || '-' }))}</div>
+        <div class="row" style="gap:6px;margin-top:4px;">${actionBtns || `<span class="mut sm">${escapeHtml(t('users.protected'))}</span>`}</div>
       </article>`);
 
     return `
@@ -158,7 +161,7 @@ function renderUsersAdminTable() {
         <td>${escapeHtml(u.manager_display_name || '-')}</td>
         <td class="mono">${Number(u.active_keys_count || 0)}</td>
         <td>${statusBadge}</td>
-        <td><div class="row" style="gap:6px;">${actionBtns || '<span class="mut sm">Protegido</span>'}</div></td>
+        <td><div class="row" style="gap:6px;">${actionBtns || `<span class="mut sm">${escapeHtml(t('users.protected'))}</span>`}</div></td>
       </tr>`;
   }).join('');
 
@@ -171,7 +174,7 @@ function renderDeletionRequests(requests) {
   lastDeletionRequests = Array.isArray(requests) ? requests : [];
   const container = document.getElementById('deletionRequestsList');
   if (!lastDeletionRequests.length) {
-    container.innerHTML = '<div class="mut sm">No hay solicitudes de baja registradas.</div>';
+    container.innerHTML = `<div class="mut sm">${escapeHtml(t('users.noDeletions'))}</div>`;
     return;
   }
   const isAdmin = isAdminUser();
@@ -179,17 +182,17 @@ function renderDeletionRequests(requests) {
     const reqUuid = escapeHtml(r.request_uuid);
     const decisionControls = (isAdmin && r.status === 'PENDING') ? `
       <div class="row" style="margin-top:8px;">
-        <button type="button" class="dng" data-del-decide="${reqUuid}" data-decision="APPROVED">Aprobar baja</button>
-        <button type="button" data-del-decide="${reqUuid}" data-decision="REJECTED">Rechazar</button>
+        <button type="button" class="dng" data-del-decide="${reqUuid}" data-decision="APPROVED">${escapeHtml(t('users.approveDel'))}</button>
+        <button type="button" data-del-decide="${reqUuid}" data-decision="REJECTED">${escapeHtml(t('users.reject'))}</button>
       </div>` : '';
     const reviewedInfo = r.reviewed_by_username
-      ? ` · Revisado por ${escapeHtml(r.reviewed_by_username)} (${escapeHtml(r.review_notes || 'sin notas')})`
+      ? escapeHtml(t('users.reviewedBy', { user: r.reviewed_by_username, notes: r.review_notes || t('users.noNotes') }))
       : '';
     return `
       <div class="log-item">
         <div><strong>${escapeHtml(r.target_display_name)}</strong> (<span class="mono">${escapeHtml(r.target_username)}</span>) · <span class="badge b-${escapeHtml(r.status)}">${escapeHtml(formatRequestStatusLabel(r.status))}</span></div>
-        <div class="mut sm">Solicitado por ${escapeHtml(r.requested_by_username)}${reviewedInfo}</div>
-        <div>Motivo: ${escapeHtml(r.reason)}</div>
+        <div class="mut sm">${escapeHtml(t('users.requestedBy', { user: r.requested_by_username }))}${reviewedInfo}</div>
+        <div>${escapeHtml(t('users.reasonPrefix', { reason: r.reason }))}</div>
         ${decisionControls}
       </div>`;
   }).join('');
@@ -200,26 +203,26 @@ function renderRecoveryRequests(requests) {
   const container = document.getElementById('recoveryRequestsList');
   if (!container) return;
   if (!lastRecoveryRequests.length) {
-    container.innerHTML = '<div class="mut sm">No hay solicitudes de recuperación registradas.</div>';
+    container.innerHTML = `<div class="mut sm">${escapeHtml(t('users.noRecoveries'))}</div>`;
     return;
   }
   container.innerHTML = lastRecoveryRequests.map(r => {
     const reqUuid = escapeHtml(r.request_uuid);
     const fullName = `${r.requested_first_name || ''} ${r.requested_last_name || ''}`.trim();
     const matchInfo = r.matched_username
-      ? `Coincidencia: ${escapeHtml(r.matched_display_name || r.matched_username)} (${escapeHtml(r.matched_username)})`
-      : 'Sin coincidencia automática';
+      ? escapeHtml(t('users.matchPrefix', { name: r.matched_display_name || r.matched_username, user: r.matched_username }))
+      : escapeHtml(t('users.noMatch'));
     const issueBtn = (r.status === 'PENDING' && r.matched_user_uuid)
-      ? `<button type="button" class="pri" data-rec-issue="${escapeHtml(r.matched_user_uuid)}" data-rec-ctype="${escapeHtml(r.credential_type)}">Generar enlace (${escapeHtml(r.credential_type)})</button>`
+      ? `<button type="button" class="pri" data-rec-issue="${escapeHtml(r.matched_user_uuid)}" data-rec-ctype="${escapeHtml(r.credential_type)}">${escapeHtml(t('users.issueLink', { type: r.credential_type }))}</button>`
       : '';
     const decisionControls = r.status === 'PENDING' ? `
       <div class="row" style="margin-top:8px;">
         ${issueBtn}
-        <button type="button" data-rec-decide="${reqUuid}" data-decision="RESOLVED">Marcar resuelta</button>
-        <button type="button" class="dng" data-rec-decide="${reqUuid}" data-decision="REJECTED">Rechazar</button>
+        <button type="button" data-rec-decide="${reqUuid}" data-decision="RESOLVED">${escapeHtml(t('users.markResolved'))}</button>
+        <button type="button" class="dng" data-rec-decide="${reqUuid}" data-decision="REJECTED">${escapeHtml(t('users.reject'))}</button>
       </div>` : '';
     const reviewedInfo = r.reviewed_by_username
-      ? ` · Atendido por ${escapeHtml(r.reviewed_by_username)} (${escapeHtml(r.review_notes || 'sin notas')})`
+      ? escapeHtml(t('users.handledBy', { user: r.reviewed_by_username, notes: r.review_notes || t('users.noNotes') }))
       : '';
     return `
       <div class="log-item">
@@ -230,7 +233,7 @@ function renderRecoveryRequests(requests) {
           <span class="badge b-${escapeHtml(r.status)}">${escapeHtml(formatRequestStatusLabel(r.status))}</span>
         </div>
         <div class="mut sm">${matchInfo}${reviewedInfo}</div>
-        ${r.notes ? `<div class="sm">Notas: ${escapeHtml(r.notes)}</div>` : ''}
+        ${r.notes ? `<div class="sm">${escapeHtml(t('users.notesPrefix', { notes: r.notes }))}</div>` : ''}
         ${decisionControls}
       </div>`;
   }).join('');
@@ -267,7 +270,7 @@ async function loadUsersAdminData() {
   const [usersRes, delRes, recRes] = responses;
   if (!usersRes.ok) {
     const err = await usersRes.json().catch(() => ({}));
-    showUsersModalError(err.detail || 'No se pudo cargar la lista de usuarios.');
+    showUsersModalError(err.detail || t('users.loadErr'));
     return;
   }
   adminUsersCache = await usersRes.json();
@@ -333,15 +336,15 @@ async function submitUserForm(e) {
 
   if (res.expired) return;
   if (!res.ok) {
-    showError(res.data.detail || 'No se pudo guardar el usuario.', 'userModalFormError');
+    showError(res.data.detail || t('users.saveErr'), 'userModalFormError');
     return;
   }
 
   closeUserFormModal();
   if (res.data.initial_api_key) {
-    showGeneratedSecret(`API Key inicial (${res.data.username}) — cópiala ahora`, res.data.initial_api_key);
+    showGeneratedSecret(t('users.initialKeyLabel', { user: res.data.username }), res.data.initial_api_key);
   } else {
-    showNotice(`Usuario ${res.data.username} guardado.`);
+    showNotice(t('users.savedOk', { user: res.data.username }));
   }
   resetUserForm();
   await loadUsersAdminData();
@@ -355,17 +358,17 @@ async function issueRecoveryLink(userUuid, credentialType = 'PASSWORD') {
   });
   if (res.expired) return;
   if (!res.ok) {
-    showUsersModalError(res.data.detail || 'No se pudo generar el enlace de recuperación.');
+    showUsersModalError(res.data.detail || t('users.linkErr'));
     return;
   }
   const url = res.data.recovery_url || res.data.reset_token;
-  showGeneratedSecret(`Enlace de recuperación (${res.data.username} · ${res.data.credential_type})`, url, url);
+  showGeneratedSecret(t('users.linkLabel', { user: res.data.username, type: res.data.credential_type }), url, url);
 }
 
 async function openUserKeys(userUuid, username) {
   selectedKeysUserUuid = userUuid;
   selectedKeysUsername = username;
-  document.getElementById('userKeysTitle').textContent = `API Keys · ${username}`;
+  document.getElementById('userKeysTitle').textContent = t('users.keysTitle', { user: username });
   document.getElementById('modalUserKeys').style.display = 'grid';
   showUsersModalError(null);
 
@@ -376,7 +379,7 @@ async function openUserKeys(userUuid, username) {
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    showUsersModalError(err.detail || 'No se pudieron consultar las credenciales.');
+    showUsersModalError(err.detail || t('users.keysErr'));
     return;
   }
   const keys = await res.json();
@@ -385,19 +388,19 @@ async function openUserKeys(userUuid, username) {
         <div class="log-item row">
           <div>
             <strong>${escapeHtml(k.device_label)}</strong>
-            <span class="badge">${k.is_revoked ? 'Revocada' : 'Activa'}</span>
+            <span class="badge">${escapeHtml(k.is_revoked ? t('users.revoked') : t('users.activeFem'))}</span>
             <div class="mut sm">${escapeHtml(k.created_at)}</div>
           </div>
           <span class="sp"></span>
-          ${k.is_revoked ? '' : `<button type="button" class="dng" data-revoke-key="${Number(k.id)}">Revocar</button>`}
+          ${k.is_revoked ? '' : `<button type="button" class="dng" data-revoke-key="${Number(k.id)}">${escapeHtml(t('users.revoke'))}</button>`}
         </div>`).join('')
-    : '<div class="mut sm">Sin API Keys registradas.</div>';
+    : `<div class="mut sm">${escapeHtml(t('users.noKeys'))}</div>`;
 }
 
 async function openUserNfcCards(userUuid, username) {
   selectedNfcUserUuid = userUuid;
   selectedNfcUsername = username;
-  document.getElementById('userNfcTitle').textContent = `Tarjetas NFC · ${username}`;
+  document.getElementById('userNfcTitle').textContent = t('users.nfcTitle', { user: username });
   document.getElementById('modalUserNfc').style.display = 'grid';
   showUsersModalError(null);
 
@@ -408,7 +411,7 @@ async function openUserNfcCards(userUuid, username) {
   }
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    showUsersModalError(err.detail || 'No se pudieron consultar las tarjetas NFC.');
+    showUsersModalError(err.detail || t('users.nfcErr'));
     return;
   }
   const cards = await res.json();
@@ -417,13 +420,13 @@ async function openUserNfcCards(userUuid, username) {
         <div class="log-item row">
           <div>
             <strong>${escapeHtml(c.card_label)}</strong>
-            <span class="badge">${c.is_revoked ? 'Revocada' : (c.is_locked ? 'Bloqueada' : 'Activa')}</span>
+            <span class="badge">${escapeHtml(c.is_revoked ? t('users.revoked') : (c.is_locked ? t('users.lockedFem') : t('users.activeFem')))}</span>
             <div class="mut sm">${escapeHtml(c.created_at)}</div>
           </div>
           <span class="sp"></span>
-          ${c.is_revoked ? '' : `<button type="button" class="dng" data-revoke-nfc="${Number(c.id)}">Revocar</button>`}
+          ${c.is_revoked ? '' : `<button type="button" class="dng" data-revoke-nfc="${Number(c.id)}">${escapeHtml(t('users.revoke'))}</button>`}
         </div>`).join('')
-    : '<div class="mut sm">Sin tarjetas NFC registradas.</div>';
+    : `<div class="mut sm">${escapeHtml(t('users.noNfc'))}</div>`;
 }
 
 async function handleUsersTableClick(e) {
@@ -432,7 +435,7 @@ async function handleUsersTableClick(e) {
     const u = adminUsersCache.find(x => x.user_uuid === editBtn.dataset.userEdit);
     if (!u) return;
     document.getElementById('editUserUuid').value = u.user_uuid;
-    document.getElementById('userFormTitle').textContent = `Editar usuario: ${u.username}`;
+    document.getElementById('userFormTitle').textContent = t('users.editTitle', { user: u.username });
     document.getElementById('userUsername').value = u.username;
     document.getElementById('userUsername').disabled = true;
     document.getElementById('userFirstName').value = u.first_name || '';
@@ -471,24 +474,24 @@ async function handleUsersTableClick(e) {
     const res = await apiJson(`/?api=/users/${encodeURIComponent(unlockBtn.dataset.userUnlock)}/unlock`, { method: 'POST' });
     if (res.expired) return;
     if (!res.ok) {
-      showUsersModalError(res.data.detail || 'No se pudo desbloquear el usuario.');
+      showUsersModalError(res.data.detail || t('users.unlockErr'));
       return;
     }
-    showNotice(`Acceso desbloqueado para ${unlockBtn.dataset.userName}.`);
+    showNotice(t('users.unlockOk', { user: unlockBtn.dataset.userName }));
     await loadUsersAdminData();
     return;
   }
 
   const deactBtn = e.target.closest('button[data-user-deactivate]');
   if (deactBtn) {
-    if (!confirm(`¿Desactivar al usuario ${deactBtn.dataset.userName} y revocar todas sus llaves?`)) return;
+    if (!confirm(t('users.deactConfirm', { user: deactBtn.dataset.userName }))) return;
     const res = await apiJson(`/?api=/users/${encodeURIComponent(deactBtn.dataset.userDeactivate)}`, { method: 'DELETE' });
     if (res.expired) return;
     if (!res.ok) {
-      showUsersModalError(res.data.detail || 'No se pudo desactivar el usuario.');
+      showUsersModalError(res.data.detail || t('users.deactErr'));
       return;
     }
-    showNotice(`Usuario ${deactBtn.dataset.userName} desactivado.`);
+    showNotice(t('users.deactOk', { user: deactBtn.dataset.userName }));
     await loadUsersAdminData();
     await loadCatalogs();
     return;
@@ -496,10 +499,10 @@ async function handleUsersTableClick(e) {
 
   const reqBtn = e.target.closest('button[data-user-req-del]');
   if (reqBtn) {
-    const reason = prompt(`Motivo para solicitar la baja de ${reqBtn.dataset.userName}:`);
+    const reason = prompt(t('users.delPrompt', { user: reqBtn.dataset.userName }));
     if (reason === null) return;
     if (reason.trim().length < 5) {
-      showUsersModalError('El motivo debe tener al menos 5 caracteres.');
+      showUsersModalError(t('users.delMinLen'));
       return;
     }
     const res = await apiJson(`/?api=/users/${encodeURIComponent(reqBtn.dataset.userReqDel)}/deletion-requests`, {
@@ -508,10 +511,10 @@ async function handleUsersTableClick(e) {
     });
     if (res.expired) return;
     if (!res.ok) {
-      showUsersModalError(res.data.detail || 'No se pudo enviar la solicitud de baja.');
+      showUsersModalError(res.data.detail || t('users.delErr'));
       return;
     }
-    showNotice(`Solicitud de baja enviada para ${reqBtn.dataset.userName}.`);
+    showNotice(t('users.delOk', { user: reqBtn.dataset.userName }));
     await loadUsersAdminData();
   }
 }
@@ -520,7 +523,7 @@ document.getElementById('btnCopyGeneratedSecret')?.addEventListener('click', asy
   if (!lastGeneratedSecretValue || !navigator.clipboard) return;
   try {
     await navigator.clipboard.writeText(lastGeneratedSecretValue);
-    document.getElementById('btnCopyGeneratedSecret').textContent = 'Valor copiado';
+    document.getElementById('btnCopyGeneratedSecret').textContent = t('users.copiedSecret');
   } catch (err) {
     console.warn('No se pudo copiar el valor generado:', err);
   }
@@ -559,11 +562,11 @@ document.getElementById('formCreateApiKey')?.addEventListener('submit', async (e
   });
   if (res.expired) return;
   if (!res.ok) {
-    showUsersModalError(res.data.detail || 'No se pudo generar la credencial.');
+    showUsersModalError(res.data.detail || t('users.keyErr'));
     return;
   }
   document.getElementById('newKeyDeviceLabel').value = '';
-  showGeneratedSecret(`API Key (${selectedKeysUsername} / ${res.data.device_label})`, res.data.api_key);
+  showGeneratedSecret(t('users.keyLabel', { user: selectedKeysUsername, label: res.data.device_label }), res.data.api_key);
   await openUserKeys(selectedKeysUserUuid, selectedKeysUsername);
   await loadUsersAdminData();
 });
@@ -577,10 +580,10 @@ document.getElementById('userKeysList')?.addEventListener('click', async (e) => 
   );
   if (res.expired) return;
   if (!res.ok) {
-    showUsersModalError(res.data.detail || 'No se pudo revocar la credencial.');
+    showUsersModalError(res.data.detail || t('users.keyRevokeErr'));
     return;
   }
-  showNotice('Credencial revocada.');
+  showNotice(t('users.keyRevokeOk'));
   await openUserKeys(selectedKeysUserUuid, selectedKeysUsername);
   await loadUsersAdminData();
 });
@@ -597,11 +600,11 @@ document.getElementById('formCreateNfcCard')?.addEventListener('submit', async (
   });
   if (res.expired) return;
   if (!res.ok) {
-    showUsersModalError(res.data.detail || 'No se pudo emitir la tarjeta NFC.');
+    showUsersModalError(res.data.detail || t('users.nfcCreateErr'));
     return;
   }
   document.getElementById('newNfcCardPin').value = '';
-  showGeneratedSecret(`Token NFC (${selectedNfcUsername} / ${res.data.card_label})`, res.data.nfc_token);
+  showGeneratedSecret(t('users.nfcTokenLabel', { user: selectedNfcUsername, label: res.data.card_label }), res.data.nfc_token);
   await openUserNfcCards(selectedNfcUserUuid, selectedNfcUsername);
 });
 
@@ -614,10 +617,10 @@ document.getElementById('userNfcList')?.addEventListener('click', async (e) => {
   );
   if (res.expired) return;
   if (!res.ok) {
-    showUsersModalError(res.data.detail || 'No se pudo revocar la tarjeta NFC.');
+    showUsersModalError(res.data.detail || t('users.nfcRevokeErr'));
     return;
   }
-  showNotice('Tarjeta NFC revocada.');
+  showNotice(t('users.nfcRevokeOk'));
   await openUserNfcCards(selectedNfcUserUuid, selectedNfcUsername);
   await loadUsersAdminData();
 });
@@ -625,7 +628,7 @@ document.getElementById('userNfcList')?.addEventListener('click', async (e) => {
 document.getElementById('deletionRequestsList')?.addEventListener('click', async (e) => {
   const btn = e.target.closest('button[data-del-decide]');
   if (!btn) return;
-  const reviewNotes = prompt('Notas de revisión (opcional):');
+  const reviewNotes = prompt(t('users.reviewPrompt'));
   if (reviewNotes === null) return;
   const res = await apiJson(`/?api=/users/deletion-requests/${encodeURIComponent(btn.dataset.delDecide)}`, {
     method: 'PATCH',
@@ -633,10 +636,10 @@ document.getElementById('deletionRequestsList')?.addEventListener('click', async
   });
   if (res.expired) return;
   if (!res.ok) {
-    showUsersModalError(res.data.detail || 'No se pudo procesar la solicitud de baja.');
+    showUsersModalError(res.data.detail || t('users.delDecideErr'));
     return;
   }
-  showNotice(`Solicitud de baja marcada como ${res.data.status}.`);
+  showNotice(t('users.delDecideOk', { status: formatRequestStatusLabel(res.data.status) }));
   await loadUsersAdminData();
   await loadCatalogs();
 });
@@ -650,7 +653,7 @@ document.getElementById('recoveryRequestsList')?.addEventListener('click', async
 
   const decBtn = e.target.closest('button[data-rec-decide]');
   if (!decBtn) return;
-  const reviewNotes = prompt('Notas de atención (opcional):');
+  const reviewNotes = prompt(t('users.handlePrompt'));
   if (reviewNotes === null) return;
   const res = await apiJson(`/?api=/users/recovery-requests/${encodeURIComponent(decBtn.dataset.recDecide)}`, {
     method: 'PATCH',
@@ -658,9 +661,9 @@ document.getElementById('recoveryRequestsList')?.addEventListener('click', async
   });
   if (res.expired) return;
   if (!res.ok) {
-    showUsersModalError(res.data.detail || 'No se pudo procesar la solicitud de recuperación.');
+    showUsersModalError(res.data.detail || t('users.recDecideErr'));
     return;
   }
-  showNotice(`Solicitud de recuperación marcada como ${res.data.status}.`);
+  showNotice(t('users.recDecideOk', { status: formatRequestStatusLabel(res.data.status) }));
   await loadUsersAdminData();
 });
