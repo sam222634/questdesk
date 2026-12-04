@@ -229,6 +229,14 @@ require __DIR__ . '/proxy_handler.php';
         </select>
       </div>
 
+      <div class="sec">
+        <label for="langSelectDrawer">Idioma de etiquetas</label>
+        <select id="langSelectDrawer">
+          <option value="es">Español</option>
+          <option value="en">Inglés (BD)</option>
+        </select>
+      </div>
+
       <div class="sec stack" style="gap:8px;">
         <button type="button" id="btnOpenChangePassword" style="width:100%;">Cambiar contraseña</button>
         <button type="button" id="btnLogout" class="dng" style="width:100%;">Cerrar sesión</button>
@@ -319,7 +327,6 @@ require __DIR__ . '/proxy_handler.php';
             <label for="filterPriority">Prioridad</label>
             <select id="filterPriority">
               <option value="">Todas las prioridades</option>
-              <option value="HIGH_OR_CRITICAL">Alta y Crítica</option>
             </select>
           </div>
           <div>

@@ -4,9 +4,14 @@ let allTickets = [];
 let selectedTicketCode = null;
 let lastTicketDetail = null;
 let currentBitacoraSections = [];
+let activePresetFilter = null;
 let idleTimeoutMs = 15 * 60 * 1000;
 let idleTimerId = null;
 let lastActivityResetMs = 0;
+
+function setActivePresetFilter(preset) {
+  activePresetFilter = preset || null;
+}
 
 function clearClientState() {
   currentUser = null;
@@ -15,6 +20,7 @@ function clearClientState() {
   selectedTicketCode = null;
   lastTicketDetail = null;
   currentBitacoraSections = [];
+  activePresetFilter = null;
   lastActivityResetMs = 0;
 
   [
@@ -108,10 +114,10 @@ async function handleExpiredSession() {
 
 function populateUserIdentityUi(user) {
   document.getElementById('userDisplayName').textContent = user.display_name || user.username;
-  document.getElementById('userRoleBadge').textContent = user.role;
+  document.getElementById('userRoleBadge').textContent = formatRoleLabel(user.role);
   document.getElementById('drawerDisplayName').textContent = user.display_name || user.username;
   document.getElementById('drawerUsername').textContent = `@${user.username}`;
-  document.getElementById('drawerRole').textContent = user.role;
+  document.getElementById('drawerRole').textContent = formatRoleLabel(user.role);
   document.getElementById('drawerEmail').textContent = user.email || 'Sin correo registrado';
 
   const canManage = user.role === 'ADMIN' || user.can_manage_users === true;
@@ -171,6 +177,56 @@ async function handleLogout(fromIdle = false) {
   await checkSession(fromIdle === true);
 }
 
+function populateCatalogSelects() {
+  if (!catalogs || !Array.isArray(catalogs.queues)) return;
+
+  const preserveSelect = (id, html, fallback = '') => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const prev = el.value;
+    el.innerHTML = html;
+    if (prev && Array.from(el.options).some(o => o.value === prev)) {
+      el.value = prev;
+    } else if (fallback && Array.from(el.options).some(o => o.value === fallback)) {
+      el.value = fallback;
+    }
+  };
+
+  const queueOptions = catalogs.queues.map(q =>
+    `<option value="${escapeHtml(q.slug)}">${escapeHtml(q.name)} (${escapeHtml(q.prefix)})</option>`
+  ).join('');
+  preserveSelect('filterQueue', '<option value="">Todas las áreas</option>' + queueOptions);
+  preserveSelect('queue_slug', queueOptions);
+
+  const statusOptions = catalogs.statuses.map(s =>
+    `<option value="${escapeHtml(s.name)}">${escapeHtml(formatStatusLabel(s.name))}</option>`
+  ).join('');
+  preserveSelect('filterStatus', '<option value="">Todos los estados</option>' + statusOptions);
+  preserveSelect('manageStatusSelect', statusOptions);
+
+  const prioOptions = catalogs.priorities.map(p =>
+    `<option value="${escapeHtml(p.name)}">${escapeHtml(formatPriorityLabel(p.name))}</option>`
+  ).join('');
+  preserveSelect('filterPriority', '<option value="">Todas las prioridades</option>' + prioOptions);
+  preserveSelect('priority_name', prioOptions, 'MEDIUM');
+
+  const userOptions = catalogs.users.map(u =>
+    `<option value="${escapeHtml(u.user_uuid)}">${escapeHtml(u.display_name)} (${escapeHtml(u.username)} - ${escapeHtml(formatRoleLabel(u.role))})</option>`
+  ).join('');
+  preserveSelect('delegateUserSelect', userOptions);
+
+  const newAssignee = document.getElementById('newTicketAssignee');
+  const enterprise = catalogs.mode !== 'personal';
+  newAssignee.required = enterprise;
+  preserveSelect(
+    'newTicketAssignee',
+    enterprise
+      ? '<option value="" disabled selected>Selecciona un responsable</option>' + userOptions
+      : '<option value="">Asignarme a mí</option>' + userOptions
+  );
+  document.getElementById('btnOpenNewTicket').style.display = catalogs.can_create ? '' : 'none';
+}
+
 async function loadCatalogs() {
   const res = await fetch('/?api=/catalogs');
   if (res.status === 401) {
@@ -179,51 +235,7 @@ async function loadCatalogs() {
   }
   if (!res.ok) return;
   catalogs = await res.json();
-
-  const filterQueue = document.getElementById('filterQueue');
-  const newQueue = document.getElementById('queue_slug');
-  const queueOptions = catalogs.queues.map(q =>
-    `<option value="${escapeHtml(q.slug)}">${escapeHtml(q.name)} (${escapeHtml(q.prefix)})</option>`
-  ).join('');
-  filterQueue.innerHTML = '<option value="">Todas las áreas</option>' + queueOptions;
-  newQueue.innerHTML = queueOptions;
-
-  const filterStatus = document.getElementById('filterStatus');
-  const manageStatus = document.getElementById('manageStatusSelect');
-  const statusOptions = catalogs.statuses.map(s =>
-    `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)}</option>`
-  ).join('');
-  filterStatus.innerHTML =
-    '<option value="">Todos los estados</option>' +
-    '<option value="NEW_OR_ASSIGNED">Nuevos / Asignados</option>' +
-    '<option value="RESOLVED_OR_CLOSED">Resueltos / Cerrados</option>' +
-    statusOptions;
-  manageStatus.innerHTML = statusOptions;
-
-  const filterPriority = document.getElementById('filterPriority');
-  filterPriority.innerHTML =
-    '<option value="">Todas las prioridades</option>' +
-    '<option value="HIGH_OR_CRITICAL">Alta y Crítica</option>' +
-    catalogs.priorities.map(p => `<option value="${escapeHtml(p.name)}">${escapeHtml(p.name)}</option>`).join('');
-
-  const newPrio = document.getElementById('priority_name');
-  newPrio.innerHTML = catalogs.priorities.map(p =>
-    `<option value="${escapeHtml(p.name)}" ${p.name === 'MEDIUM' ? 'selected' : ''}>${escapeHtml(p.name)}</option>`
-  ).join('');
-
-  const delegateSelect = document.getElementById('delegateUserSelect');
-  const newAssignee = document.getElementById('newTicketAssignee');
-  const userOptions = catalogs.users.map(u =>
-    `<option value="${escapeHtml(u.user_uuid)}">${escapeHtml(u.display_name)} (${escapeHtml(u.username)} - ${escapeHtml(u.role)})</option>`
-  ).join('');
-  delegateSelect.innerHTML = userOptions;
-
-  const enterprise = catalogs.mode !== 'personal';
-  newAssignee.required = enterprise;
-  newAssignee.innerHTML = enterprise
-    ? '<option value="" disabled selected>Selecciona un responsable</option>' + userOptions
-    : '<option value="">Asignarme a mí</option>' + userOptions;
-  document.getElementById('btnOpenNewTicket').style.display = catalogs.can_create ? '' : 'none';
+  populateCatalogSelects();
 }
 
 function updateDashboardKPIs(summary) {
@@ -281,22 +293,31 @@ async function refreshPendingRequestBadges() {
   setPendingCountBadges(delPending, recPending, canManage, isAdmin);
 }
 
+const PRESET_FILTER_LABELS = {
+  NEW_OR_ASSIGNED: 'Nuevos / Asignados',
+  HIGH_OR_CRITICAL: 'Alta prioridad',
+  RESOLVED_OR_CLOSED: 'Resueltos / Cerrados',
+};
+
 function renderTicketsTable() {
   const search = document.getElementById('filterSearch').value.trim().toLowerCase();
   const statusVal = document.getElementById('filterStatus').value;
   const prioVal = document.getElementById('filterPriority').value;
 
   const filtered = allTickets.filter(t => {
-    if (statusVal === 'NEW_OR_ASSIGNED' && !['NEW', 'ASSIGNED'].includes(t.status_name)) {
+    if (activePresetFilter === 'NEW_OR_ASSIGNED' && !['NEW', 'ASSIGNED'].includes(t.status_name)) {
       return false;
     }
-    if (statusVal === 'RESOLVED_OR_CLOSED' && !t.is_closed && !['RESOLVED', 'CLOSED'].includes(t.status_name)) {
+    if (activePresetFilter === 'RESOLVED_OR_CLOSED' && !t.is_closed && !['RESOLVED', 'CLOSED'].includes(t.status_name)) {
       return false;
     }
-    if (prioVal === 'HIGH_OR_CRITICAL' && !['HIGH', 'CRITICAL'].includes(t.priority_name)) {
+    if (activePresetFilter === 'HIGH_OR_CRITICAL' && !['HIGH', 'CRITICAL'].includes(t.priority_name)) {
       return false;
     }
-    if (prioVal && prioVal !== 'HIGH_OR_CRITICAL' && t.priority_name !== prioVal) {
+    if (statusVal && t.status_name !== statusVal) {
+      return false;
+    }
+    if (prioVal && t.priority_name !== prioVal) {
       return false;
     }
     if (!search) return true;
@@ -307,7 +328,10 @@ function renderTicketsTable() {
     );
   });
 
-  document.getElementById('ticketsCount').textContent = `${filtered.length} registros`;
+  const presetSuffix = activePresetFilter && PRESET_FILTER_LABELS[activePresetFilter]
+    ? ` · Filtro rápido: ${PRESET_FILTER_LABELS[activePresetFilter]}`
+    : '';
+  document.getElementById('ticketsCount').textContent = `${filtered.length} registros${presetSuffix}`;
   const tbody = document.getElementById('ticketsTableBody');
   const cardsGrid = document.getElementById('ticketsCardsGrid');
   if (!filtered.length) {
@@ -325,8 +349,8 @@ function renderTicketsTable() {
         <td class="mono">${code}</td>
         <td class="wrap-cell"><strong>${escapeHtml(t.title)}</strong></td>
         <td>${escapeHtml(t.queue_name)}</td>
-        <td><span class="badge b-${escapeHtml(t.priority_name)}">${escapeHtml(t.priority_name)}</span></td>
-        <td><span class="badge b-${escapeHtml(t.status_name)}">${escapeHtml(t.status_name)}</span></td>
+        <td><span class="badge b-${escapeHtml(t.priority_name)}">${escapeHtml(formatPriorityLabel(t.priority_name))}</span></td>
+        <td><span class="badge b-${escapeHtml(t.status_name)}">${escapeHtml(formatStatusLabel(t.status_name))}</span></td>
         <td>${escapeHtml(t.assignee_display_name || '-')}</td>
         <td class="mono">${Number(t.estimated_points)}</td>
         <td class="mono">${Number(t.total_minutes)} min</td>
@@ -341,8 +365,8 @@ function renderTicketsTable() {
           <div class="row">
             <span class="mono mut">${code}</span>
             <span class="sp"></span>
-            <span class="badge b-${escapeHtml(t.priority_name)}">${escapeHtml(t.priority_name)}</span>
-            <span class="badge b-${escapeHtml(t.status_name)}">${escapeHtml(t.status_name)}</span>
+            <span class="badge b-${escapeHtml(t.priority_name)}">${escapeHtml(formatPriorityLabel(t.priority_name))}</span>
+            <span class="badge b-${escapeHtml(t.status_name)}">${escapeHtml(formatStatusLabel(t.status_name))}</span>
           </div>
           <div style="font-weight:600;">${escapeHtml(t.title)}</div>
           <div class="row sm mut">
@@ -364,9 +388,7 @@ async function loadTickets() {
 
   const params = new URLSearchParams({ include_closed: String(includeClosed) });
   if (queue) params.set('queue', queue);
-  if (status && status !== 'NEW_OR_ASSIGNED' && status !== 'RESOLVED_OR_CLOSED') {
-    params.set('status', status);
-  }
+  if (status) params.set('status', status);
 
   const [summaryRes, ticketsRes] = await Promise.all([
     fetch('/?api=/tickets/summary'),
@@ -450,11 +472,11 @@ async function selectTicket(code, openView = true) {
 
   document.getElementById('detailCode').textContent = detail.ticket_code;
   const stBadge = document.getElementById('detailStatusBadge');
-  stBadge.textContent = detail.status_name;
+  stBadge.textContent = formatStatusLabel(detail.status_name);
   stBadge.className = `badge b-${detail.status_name}`;
 
   const prBadge = document.getElementById('detailPrioBadge');
-  prBadge.textContent = detail.priority_name;
+  prBadge.textContent = formatPriorityLabel(detail.priority_name);
   prBadge.className = `badge b-${detail.priority_name}`;
 
   document.getElementById('detailTitle').textContent = detail.title;
@@ -473,7 +495,7 @@ async function selectTicket(code, openView = true) {
     const delegateSelect = document.getElementById('delegateUserSelect');
     const options = catalogs.users.map(u => ({
       uuid: u.user_uuid,
-      label: `${u.display_name} (${u.username} - ${u.role})`,
+      label: `${u.display_name} (${u.username} - ${formatRoleLabel(u.role)})`,
     }));
     const back = detail.last_delegator;
     if (back && !options.some(o => o.uuid === back.user_uuid)) {
@@ -668,11 +690,34 @@ document.getElementById('btnCloseNewTicket')?.addEventListener('click', () => {
 });
 document.getElementById('ticketForm')?.addEventListener('submit', createTicket);
 
+function refreshDynamicCatalogLabels() {
+  if (!currentUser) return;
+  populateUserIdentityUi(currentUser);
+  populateCatalogSelects();
+  renderTicketsTable();
+  if (lastTicketDetail) {
+    document.getElementById('detailStatusBadge').textContent = formatStatusLabel(lastTicketDetail.status_name);
+    document.getElementById('detailPrioBadge').textContent = formatPriorityLabel(lastTicketDetail.priority_name);
+  }
+}
+
 document.getElementById('filterSearch')?.addEventListener('input', renderTicketsTable);
-document.getElementById('filterPriority')?.addEventListener('change', renderTicketsTable);
-document.getElementById('filterQueue')?.addEventListener('change', loadTickets);
-document.getElementById('filterStatus')?.addEventListener('change', loadTickets);
-document.getElementById('showClosed')?.addEventListener('change', loadTickets);
+document.getElementById('filterPriority')?.addEventListener('change', () => {
+  activePresetFilter = null;
+  renderTicketsTable();
+});
+document.getElementById('filterQueue')?.addEventListener('change', () => {
+  activePresetFilter = null;
+  loadTickets();
+});
+document.getElementById('filterStatus')?.addEventListener('change', () => {
+  activePresetFilter = null;
+  loadTickets();
+});
+document.getElementById('showClosed')?.addEventListener('change', () => {
+  activePresetFilter = null;
+  loadTickets();
+});
 
 document.getElementById('ticketsTableBody')?.addEventListener('click', (e) => {
   const row = e.target.closest('tr[data-ticket-code]');
@@ -686,11 +731,11 @@ document.getElementById('ticketsCardsGrid')?.addEventListener('click', (e) => {
 document.querySelectorAll('[data-kpi-filter]').forEach(card => {
   card.addEventListener('click', () => {
     const kpi = card.dataset.kpiFilter;
-    if (kpi === 'new') navigateToTicketsWithFilter({ status: 'NEW_OR_ASSIGNED', includeClosed: false });
+    if (kpi === 'new') navigateToTicketsWithFilter({ preset: 'NEW_OR_ASSIGNED', includeClosed: false });
     else if (kpi === 'in_progress') navigateToTicketsWithFilter({ status: 'IN_PROGRESS', includeClosed: false });
     else if (kpi === 'blocked') navigateToTicketsWithFilter({ status: 'BLOCKED', includeClosed: false });
-    else if (kpi === 'high_prio') navigateToTicketsWithFilter({ priority: 'HIGH_OR_CRITICAL', includeClosed: false });
-    else if (kpi === 'resolved') navigateToTicketsWithFilter({ status: 'RESOLVED_OR_CLOSED', includeClosed: true });
+    else if (kpi === 'high_prio') navigateToTicketsWithFilter({ preset: 'HIGH_OR_CRITICAL', includeClosed: false });
+    else if (kpi === 'resolved') navigateToTicketsWithFilter({ preset: 'RESOLVED_OR_CLOSED', includeClosed: true });
   });
 });
 

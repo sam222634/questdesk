@@ -1,4 +1,6 @@
 let adminUsersCache = [];
+let lastDeletionRequests = [];
+let lastRecoveryRequests = [];
 let selectedKeysUserUuid = null;
 let selectedKeysUsername = '';
 let selectedNfcUserUuid = null;
@@ -67,7 +69,7 @@ function renderSupervisorSelect() {
   const currentVal = select.value;
   const activeUsers = adminUsersCache.filter(u => u.is_active && u.user_uuid !== editingUuid);
   select.innerHTML = '<option value="">Sin supervisor</option>' +
-    activeUsers.map(u => `<option value="${escapeHtml(u.user_uuid)}">${escapeHtml(u.display_name)} (${escapeHtml(u.role)})</option>`).join('');
+    activeUsers.map(u => `<option value="${escapeHtml(u.user_uuid)}">${escapeHtml(u.display_name)} (${escapeHtml(formatRoleLabel(u.role))})</option>`).join('');
   if (currentVal && activeUsers.some(u => u.user_uuid === currentVal)) {
     select.value = currentVal;
   }
@@ -136,7 +138,7 @@ function renderUsersAdminTable() {
         <div class="row sm mut">
           <span class="mono">@${uname}</span>
           <span>·</span>
-          <span class="badge">${escapeHtml(u.role)}${permTag}</span>
+          <span class="badge">${escapeHtml(formatRoleLabel(u.role))}${permTag}</span>
           <span>·</span>
           <span class="mono">${Number(u.active_keys_count || 0)} llaves</span>
         </div>
@@ -152,7 +154,7 @@ function renderUsersAdminTable() {
           <div>${escapeHtml(fullName)}</div>
           <div class="mut sm">${escapeHtml(u.email || '')}</div>
         </td>
-        <td><span class="badge">${escapeHtml(u.role)}${permTag}</span></td>
+        <td><span class="badge">${escapeHtml(formatRoleLabel(u.role))}${permTag}</span></td>
         <td>${escapeHtml(u.manager_display_name || '-')}</td>
         <td class="mono">${Number(u.active_keys_count || 0)}</td>
         <td>${statusBadge}</td>
@@ -166,13 +168,14 @@ function renderUsersAdminTable() {
 }
 
 function renderDeletionRequests(requests) {
+  lastDeletionRequests = Array.isArray(requests) ? requests : [];
   const container = document.getElementById('deletionRequestsList');
-  if (!Array.isArray(requests) || !requests.length) {
+  if (!lastDeletionRequests.length) {
     container.innerHTML = '<div class="mut sm">No hay solicitudes de baja registradas.</div>';
     return;
   }
   const isAdmin = isAdminUser();
-  container.innerHTML = requests.map(r => {
+  container.innerHTML = lastDeletionRequests.map(r => {
     const reqUuid = escapeHtml(r.request_uuid);
     const decisionControls = (isAdmin && r.status === 'PENDING') ? `
       <div class="row" style="margin-top:8px;">
@@ -184,7 +187,7 @@ function renderDeletionRequests(requests) {
       : '';
     return `
       <div class="log-item">
-        <div><strong>${escapeHtml(r.target_display_name)}</strong> (<span class="mono">${escapeHtml(r.target_username)}</span>) · <span class="badge b-${escapeHtml(r.status)}">${escapeHtml(r.status)}</span></div>
+        <div><strong>${escapeHtml(r.target_display_name)}</strong> (<span class="mono">${escapeHtml(r.target_username)}</span>) · <span class="badge b-${escapeHtml(r.status)}">${escapeHtml(formatRequestStatusLabel(r.status))}</span></div>
         <div class="mut sm">Solicitado por ${escapeHtml(r.requested_by_username)}${reviewedInfo}</div>
         <div>Motivo: ${escapeHtml(r.reason)}</div>
         ${decisionControls}
@@ -193,13 +196,14 @@ function renderDeletionRequests(requests) {
 }
 
 function renderRecoveryRequests(requests) {
+  lastRecoveryRequests = Array.isArray(requests) ? requests : [];
   const container = document.getElementById('recoveryRequestsList');
   if (!container) return;
-  if (!Array.isArray(requests) || !requests.length) {
+  if (!lastRecoveryRequests.length) {
     container.innerHTML = '<div class="mut sm">No hay solicitudes de recuperación registradas.</div>';
     return;
   }
-  container.innerHTML = requests.map(r => {
+  container.innerHTML = lastRecoveryRequests.map(r => {
     const reqUuid = escapeHtml(r.request_uuid);
     const fullName = `${r.requested_first_name || ''} ${r.requested_last_name || ''}`.trim();
     const matchInfo = r.matched_username
@@ -223,13 +227,21 @@ function renderRecoveryRequests(requests) {
           <strong>${escapeHtml(fullName)}</strong>
           ${r.requested_username ? `(<span class="mono">${escapeHtml(r.requested_username)}</span>)` : ''}
           · <span class="badge">${escapeHtml(r.credential_type)}</span>
-          <span class="badge b-${escapeHtml(r.status)}">${escapeHtml(r.status)}</span>
+          <span class="badge b-${escapeHtml(r.status)}">${escapeHtml(formatRequestStatusLabel(r.status))}</span>
         </div>
         <div class="mut sm">${matchInfo}${reviewedInfo}</div>
         ${r.notes ? `<div class="sm">Notas: ${escapeHtml(r.notes)}</div>` : ''}
         ${decisionControls}
       </div>`;
   }).join('');
+}
+
+function refreshUsersLangUi() {
+  if (!currentUser) return;
+  renderSupervisorSelect();
+  renderUsersAdminTable();
+  renderDeletionRequests(lastDeletionRequests);
+  renderRecoveryRequests(lastRecoveryRequests);
 }
 
 async function loadUsersAdminData() {
