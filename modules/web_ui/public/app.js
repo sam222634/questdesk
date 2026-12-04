@@ -136,7 +136,7 @@ async function checkSession(expiredNotice = false) {
     populateUserIdentityUi(currentUser);
     lastActivityResetMs = Date.now();
     resetIdleTimer();
-    showAppView('summary');
+    showAppView('summary', { skipSummaryRefresh: true });
     await Promise.all([loadCatalogs(), loadTickets(), refreshPendingRequestBadges()]);
     return;
   }
@@ -512,7 +512,7 @@ async function selectTicket(code, openView = true) {
   document.getElementById('workLogsContainer').innerHTML = workLogs.length
     ? workLogs.map(w => `
         <div class="log-item">
-          <strong>${w.duration_minutes != null ? `${w.duration_minutes} min` : 'En curso'}</strong>
+          <strong>${w.duration_minutes != null ? `${Number(w.duration_minutes)} min` : 'En curso'}</strong>
           <span class="mut sm"> · ${escapeHtml(w.started_at)}</span>
           <div>${escapeHtml(w.notes || '')}</div>
         </div>`).join('')
@@ -562,22 +562,17 @@ async function submitBitacoraSection(e) {
     return;
   }
 
-  const res = await fetch(`/?api=/tickets/${encodeURIComponent(selectedTicketCode)}/bitacora/sections/${encodeURIComponent(key)}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-    body: JSON.stringify({ content, mode }),
-  });
-  if (res.status === 401) {
-    await handleExpiredSession();
-    return;
-  }
+  const res = await apiJson(
+    `/?api=/tickets/${encodeURIComponent(selectedTicketCode)}/bitacora/sections/${encodeURIComponent(key)}`,
+    { method: 'PUT', body: { content, mode } }
+  );
+  if (res.expired) return;
   if (res.ok) {
     document.getElementById('modalEditBitacora').style.display = 'none';
     showNotice(`Sección guardada en ${selectedTicketCode}.`);
     await selectTicket(selectedTicketCode, false);
   } else {
-    const err = await res.json().catch(() => ({}));
-    showError(err.detail || 'No se pudo guardar la sección.', 'editBitacoraError');
+    showError(res.data.detail || 'No se pudo guardar la sección.', 'editBitacoraError');
   }
 }
 
@@ -595,69 +590,49 @@ async function createTicket(e) {
   };
   if (assigneeVal) payload.assignee_uuid = assigneeVal;
 
-  const res = await fetch('/?api=/tickets', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-    body: JSON.stringify(payload),
-  });
-  if (res.status === 401) {
-    await handleExpiredSession();
-    return;
-  }
+  const res = await apiJson('/?api=/tickets', { method: 'POST', body: payload });
+  if (res.expired) return;
   if (res.ok) {
-    const created = await res.json();
     document.getElementById('ticketForm').reset();
     document.getElementById('modalNewTicket').style.display = 'none';
-    showNotice(`Ticket ${created.ticket_code} creado.`);
+    showNotice(`Ticket ${res.data.ticket_code} creado.`);
     await loadTickets();
-    await selectTicket(created.ticket_code, true);
+    await selectTicket(res.data.ticket_code, true);
   } else {
-    const err = await res.json().catch(() => ({}));
-    showError(err.detail || 'No se pudo crear el ticket.');
+    showError(res.data.detail || 'No se pudo crear el ticket.');
   }
 }
 
 async function changeStatus(statusName, notes = null) {
   if (!selectedTicketCode) return;
   showError(null);
-  const res = await fetch(`/?api=/tickets/${encodeURIComponent(selectedTicketCode)}/status`, {
+  const res = await apiJson(`/?api=/tickets/${encodeURIComponent(selectedTicketCode)}/status`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-    body: JSON.stringify({ status_name: statusName, notes }),
+    body: { status_name: statusName, notes },
   });
-  if (res.status === 401) {
-    await handleExpiredSession();
-    return;
-  }
+  if (res.expired) return;
   if (res.ok) {
     showNotice(`Estado de ${selectedTicketCode} actualizado a ${statusName}.`);
     await loadTickets();
   } else {
-    const err = await res.json().catch(() => ({}));
-    showError(err.detail || 'No se pudo actualizar el estado.');
+    showError(res.data.detail || 'No se pudo actualizar el estado.');
   }
 }
 
 async function assignTicket(targetUuid, notes) {
   if (!selectedTicketCode) return;
   showError(null);
-  const res = await fetch(`/?api=/tickets/${encodeURIComponent(selectedTicketCode)}/assign`, {
+  const res = await apiJson(`/?api=/tickets/${encodeURIComponent(selectedTicketCode)}/assign`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-    body: JSON.stringify({ target_user_uuid: targetUuid, notes }),
+    body: { target_user_uuid: targetUuid, notes },
   });
-  if (res.status === 401) {
-    await handleExpiredSession();
-    return;
-  }
+  if (res.expired) return;
   if (res.ok) {
-    const data = await res.json();
     document.getElementById('delegateNotes').value = '';
-    showNotice(`Ticket ${selectedTicketCode} asignado a ${data.new_assignee_display_name}.`);
+    showNotice(`Ticket ${selectedTicketCode} asignado a ${res.data.new_assignee_display_name}.`);
     await loadTickets();
   } else {
-    const err = await res.json().catch(() => ({}));
-    showError(err.detail || 'No se pudo delegar el ticket.');
+    showError(res.data.detail || 'No se pudo delegar el ticket.');
   }
 }
 
@@ -666,22 +641,17 @@ async function addWorkLog(e) {
   if (!selectedTicketCode) return;
   showError(null);
   const notes = document.getElementById('workLogNotes').value;
-  const res = await fetch(`/?api=/tickets/${encodeURIComponent(selectedTicketCode)}/work-logs`, {
+  const res = await apiJson(`/?api=/tickets/${encodeURIComponent(selectedTicketCode)}/work-logs`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-    body: JSON.stringify({ notes }),
+    body: { notes },
   });
-  if (res.status === 401) {
-    await handleExpiredSession();
-    return;
-  }
+  if (res.expired) return;
   if (res.ok) {
     document.getElementById('workLogNotes').value = '';
     showNotice(`Tiempo registrado en ${selectedTicketCode}.`);
     await loadTickets();
   } else {
-    const err = await res.json().catch(() => ({}));
-    showError(err.detail || 'No se pudo registrar la sesión.');
+    showError(res.data.detail || 'No se pudo registrar la sesión.');
   }
 }
 

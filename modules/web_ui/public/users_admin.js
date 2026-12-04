@@ -302,11 +302,7 @@ async function submitUserForm(e) {
       device_label: document.getElementById('userDeviceLabel').value.trim() || 'default',
       generate_initial_key: true,
     };
-    res = await fetch('/?api=/users', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-      body: JSON.stringify(payload),
-    });
+    res = await apiJson('/?api=/users', { method: 'POST', body: payload });
   } else {
     const payload = {
       first_name: firstName,
@@ -320,28 +316,20 @@ async function submitUserForm(e) {
     if (isAdminUser()) {
       payload.can_manage_users = document.getElementById('userCanManage').checked;
     }
-    res = await fetch(`/?api=/users/${encodeURIComponent(editUuid)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-      body: JSON.stringify(payload),
-    });
+    res = await apiJson(`/?api=/users/${encodeURIComponent(editUuid)}`, { method: 'PATCH', body: payload });
   }
 
-  if (res.status === 401) {
-    await handleExpiredSession();
-    return;
-  }
-  const data = await res.json().catch(() => ({}));
+  if (res.expired) return;
   if (!res.ok) {
-    showError(data.detail || 'No se pudo guardar el usuario.', 'userModalFormError');
+    showError(res.data.detail || 'No se pudo guardar el usuario.', 'userModalFormError');
     return;
   }
 
   closeUserFormModal();
-  if (data.initial_api_key) {
-    showGeneratedSecret(`API Key inicial (${data.username}) — cópiala ahora`, data.initial_api_key);
+  if (res.data.initial_api_key) {
+    showGeneratedSecret(`API Key inicial (${res.data.username}) — cópiala ahora`, res.data.initial_api_key);
   } else {
-    showNotice(`Usuario ${data.username} guardado.`);
+    showNotice(`Usuario ${res.data.username} guardado.`);
   }
   resetUserForm();
   await loadUsersAdminData();
@@ -349,22 +337,17 @@ async function submitUserForm(e) {
 }
 
 async function issueRecoveryLink(userUuid, credentialType = 'PASSWORD') {
-  const res = await fetch(`/?api=/users/${encodeURIComponent(userUuid)}/password-reset-token`, {
+  const res = await apiJson(`/?api=/users/${encodeURIComponent(userUuid)}/password-reset-token`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-    body: JSON.stringify({ credential_type: credentialType }),
+    body: { credential_type: credentialType },
   });
-  if (res.status === 401) {
-    await handleExpiredSession();
-    return;
-  }
-  const data = await res.json().catch(() => ({}));
+  if (res.expired) return;
   if (!res.ok) {
-    showUsersModalError(data.detail || 'No se pudo generar el enlace de recuperación.');
+    showUsersModalError(res.data.detail || 'No se pudo generar el enlace de recuperación.');
     return;
   }
-  const url = data.recovery_url || data.reset_token;
-  showGeneratedSecret(`Enlace de recuperación (${data.username} · ${data.credential_type})`, url, url);
+  const url = res.data.recovery_url || res.data.reset_token;
+  showGeneratedSecret(`Enlace de recuperación (${res.data.username} · ${res.data.credential_type})`, url, url);
 }
 
 async function openUserKeys(userUuid, username) {
@@ -473,17 +456,10 @@ async function handleUsersTableClick(e) {
 
   const unlockBtn = e.target.closest('button[data-user-unlock]');
   if (unlockBtn) {
-    const res = await fetch(`/?api=/users/${encodeURIComponent(unlockBtn.dataset.userUnlock)}/unlock`, {
-      method: 'POST',
-      headers: { 'X-Requested-With': 'fetch' },
-    });
-    if (res.status === 401) {
-      await handleExpiredSession();
-      return;
-    }
-    const data = await res.json().catch(() => ({}));
+    const res = await apiJson(`/?api=/users/${encodeURIComponent(unlockBtn.dataset.userUnlock)}/unlock`, { method: 'POST' });
+    if (res.expired) return;
     if (!res.ok) {
-      showUsersModalError(data.detail || 'No se pudo desbloquear el usuario.');
+      showUsersModalError(res.data.detail || 'No se pudo desbloquear el usuario.');
       return;
     }
     showNotice(`Acceso desbloqueado para ${unlockBtn.dataset.userName}.`);
@@ -494,17 +470,10 @@ async function handleUsersTableClick(e) {
   const deactBtn = e.target.closest('button[data-user-deactivate]');
   if (deactBtn) {
     if (!confirm(`¿Desactivar al usuario ${deactBtn.dataset.userName} y revocar todas sus llaves?`)) return;
-    const res = await fetch(`/?api=/users/${encodeURIComponent(deactBtn.dataset.userDeactivate)}`, {
-      method: 'DELETE',
-      headers: { 'X-Requested-With': 'fetch' },
-    });
-    if (res.status === 401) {
-      await handleExpiredSession();
-      return;
-    }
-    const data = await res.json().catch(() => ({}));
+    const res = await apiJson(`/?api=/users/${encodeURIComponent(deactBtn.dataset.userDeactivate)}`, { method: 'DELETE' });
+    if (res.expired) return;
     if (!res.ok) {
-      showUsersModalError(data.detail || 'No se pudo desactivar el usuario.');
+      showUsersModalError(res.data.detail || 'No se pudo desactivar el usuario.');
       return;
     }
     showNotice(`Usuario ${deactBtn.dataset.userName} desactivado.`);
@@ -516,22 +485,18 @@ async function handleUsersTableClick(e) {
   const reqBtn = e.target.closest('button[data-user-req-del]');
   if (reqBtn) {
     const reason = prompt(`Motivo para solicitar la baja de ${reqBtn.dataset.userName}:`);
-    if (!reason || reason.trim().length < 5) {
-      if (reason !== null) showUsersModalError('El motivo debe tener al menos 5 caracteres.');
+    if (reason === null) return;
+    if (reason.trim().length < 5) {
+      showUsersModalError('El motivo debe tener al menos 5 caracteres.');
       return;
     }
-    const res = await fetch(`/?api=/users/${encodeURIComponent(reqBtn.dataset.userReqDel)}/deletion-requests`, {
+    const res = await apiJson(`/?api=/users/${encodeURIComponent(reqBtn.dataset.userReqDel)}/deletion-requests`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-      body: JSON.stringify({ reason: reason.trim() }),
+      body: { reason: reason.trim() },
     });
-    if (res.status === 401) {
-      await handleExpiredSession();
-      return;
-    }
-    const data = await res.json().catch(() => ({}));
+    if (res.expired) return;
     if (!res.ok) {
-      showUsersModalError(data.detail || 'No se pudo enviar la solicitud de baja.');
+      showUsersModalError(res.data.detail || 'No se pudo enviar la solicitud de baja.');
       return;
     }
     showNotice(`Solicitud de baja enviada para ${reqBtn.dataset.userName}.`);
@@ -576,22 +541,17 @@ document.getElementById('formCreateApiKey')?.addEventListener('submit', async (e
   e.preventDefault();
   if (!selectedKeysUserUuid) return;
   const label = document.getElementById('newKeyDeviceLabel').value.trim();
-  const res = await fetch(`/?api=/users/${encodeURIComponent(selectedKeysUserUuid)}/keys`, {
+  const res = await apiJson(`/?api=/users/${encodeURIComponent(selectedKeysUserUuid)}/keys`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-    body: JSON.stringify({ device_label: label }),
+    body: { device_label: label },
   });
-  if (res.status === 401) {
-    await handleExpiredSession();
-    return;
-  }
-  const data = await res.json().catch(() => ({}));
+  if (res.expired) return;
   if (!res.ok) {
-    showUsersModalError(data.detail || 'No se pudo generar la credencial.');
+    showUsersModalError(res.data.detail || 'No se pudo generar la credencial.');
     return;
   }
   document.getElementById('newKeyDeviceLabel').value = '';
-  showGeneratedSecret(`API Key (${selectedKeysUsername} / ${data.device_label})`, data.api_key);
+  showGeneratedSecret(`API Key (${selectedKeysUsername} / ${res.data.device_label})`, res.data.api_key);
   await openUserKeys(selectedKeysUserUuid, selectedKeysUsername);
   await loadUsersAdminData();
 });
@@ -599,17 +559,13 @@ document.getElementById('formCreateApiKey')?.addEventListener('submit', async (e
 document.getElementById('userKeysList')?.addEventListener('click', async (e) => {
   const btn = e.target.closest('button[data-revoke-key]');
   if (!btn || !selectedKeysUserUuid) return;
-  const res = await fetch(`/?api=/users/${encodeURIComponent(selectedKeysUserUuid)}/keys/${encodeURIComponent(btn.dataset.revokeKey)}`, {
-    method: 'DELETE',
-    headers: { 'X-Requested-With': 'fetch' },
-  });
-  if (res.status === 401) {
-    await handleExpiredSession();
-    return;
-  }
+  const res = await apiJson(
+    `/?api=/users/${encodeURIComponent(selectedKeysUserUuid)}/keys/${encodeURIComponent(btn.dataset.revokeKey)}`,
+    { method: 'DELETE' }
+  );
+  if (res.expired) return;
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    showUsersModalError(err.detail || 'No se pudo revocar la credencial.');
+    showUsersModalError(res.data.detail || 'No se pudo revocar la credencial.');
     return;
   }
   showNotice('Credencial revocada.');
@@ -620,42 +576,33 @@ document.getElementById('userKeysList')?.addEventListener('click', async (e) => 
 document.getElementById('formCreateNfcCard')?.addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!selectedNfcUserUuid) return;
-  const res = await fetch(`/?api=/users/${encodeURIComponent(selectedNfcUserUuid)}/nfc-cards`, {
+  const res = await apiJson(`/?api=/users/${encodeURIComponent(selectedNfcUserUuid)}/nfc-cards`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-    body: JSON.stringify({
+    body: {
       card_label: document.getElementById('newNfcCardLabel').value.trim(),
       pin: document.getElementById('newNfcCardPin').value.trim(),
-    }),
+    },
   });
-  if (res.status === 401) {
-    await handleExpiredSession();
-    return;
-  }
-  const data = await res.json().catch(() => ({}));
+  if (res.expired) return;
   if (!res.ok) {
-    showUsersModalError(data.detail || 'No se pudo emitir la tarjeta NFC.');
+    showUsersModalError(res.data.detail || 'No se pudo emitir la tarjeta NFC.');
     return;
   }
   document.getElementById('newNfcCardPin').value = '';
-  showGeneratedSecret(`Token NFC (${selectedNfcUsername} / ${data.card_label})`, data.nfc_token);
+  showGeneratedSecret(`Token NFC (${selectedNfcUsername} / ${res.data.card_label})`, res.data.nfc_token);
   await openUserNfcCards(selectedNfcUserUuid, selectedNfcUsername);
 });
 
 document.getElementById('userNfcList')?.addEventListener('click', async (e) => {
   const btn = e.target.closest('button[data-revoke-nfc]');
   if (!btn || !selectedNfcUserUuid) return;
-  const res = await fetch(`/?api=/users/${encodeURIComponent(selectedNfcUserUuid)}/nfc-cards/${encodeURIComponent(btn.dataset.revokeNfc)}`, {
-    method: 'DELETE',
-    headers: { 'X-Requested-With': 'fetch' },
-  });
-  if (res.status === 401) {
-    await handleExpiredSession();
-    return;
-  }
+  const res = await apiJson(
+    `/?api=/users/${encodeURIComponent(selectedNfcUserUuid)}/nfc-cards/${encodeURIComponent(btn.dataset.revokeNfc)}`,
+    { method: 'DELETE' }
+  );
+  if (res.expired) return;
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    showUsersModalError(err.detail || 'No se pudo revocar la tarjeta NFC.');
+    showUsersModalError(res.data.detail || 'No se pudo revocar la tarjeta NFC.');
     return;
   }
   showNotice('Tarjeta NFC revocada.');
@@ -666,22 +613,18 @@ document.getElementById('userNfcList')?.addEventListener('click', async (e) => {
 document.getElementById('deletionRequestsList')?.addEventListener('click', async (e) => {
   const btn = e.target.closest('button[data-del-decide]');
   if (!btn) return;
-  const reviewNotes = prompt('Notas de revisión (opcional):') || '';
-  const res = await fetch(`/?api=/users/deletion-requests/${encodeURIComponent(btn.dataset.delDecide)}`, {
+  const reviewNotes = prompt('Notas de revisión (opcional):');
+  if (reviewNotes === null) return;
+  const res = await apiJson(`/?api=/users/deletion-requests/${encodeURIComponent(btn.dataset.delDecide)}`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-    body: JSON.stringify({ decision: btn.dataset.decision, review_notes: reviewNotes.trim() || null }),
+    body: { decision: btn.dataset.decision, review_notes: reviewNotes.trim() || null },
   });
-  if (res.status === 401) {
-    await handleExpiredSession();
-    return;
-  }
-  const data = await res.json().catch(() => ({}));
+  if (res.expired) return;
   if (!res.ok) {
-    showUsersModalError(data.detail || 'No se pudo procesar la solicitud de baja.');
+    showUsersModalError(res.data.detail || 'No se pudo procesar la solicitud de baja.');
     return;
   }
-  showNotice(`Solicitud de baja marcada como ${data.status}.`);
+  showNotice(`Solicitud de baja marcada como ${res.data.status}.`);
   await loadUsersAdminData();
   await loadCatalogs();
 });
@@ -695,21 +638,17 @@ document.getElementById('recoveryRequestsList')?.addEventListener('click', async
 
   const decBtn = e.target.closest('button[data-rec-decide]');
   if (!decBtn) return;
-  const reviewNotes = prompt('Notas de atención (opcional):') || '';
-  const res = await fetch(`/?api=/users/recovery-requests/${encodeURIComponent(decBtn.dataset.recDecide)}`, {
+  const reviewNotes = prompt('Notas de atención (opcional):');
+  if (reviewNotes === null) return;
+  const res = await apiJson(`/?api=/users/recovery-requests/${encodeURIComponent(decBtn.dataset.recDecide)}`, {
     method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'fetch' },
-    body: JSON.stringify({ decision: decBtn.dataset.decision, review_notes: reviewNotes.trim() || null }),
+    body: { decision: decBtn.dataset.decision, review_notes: reviewNotes.trim() || null },
   });
-  if (res.status === 401) {
-    await handleExpiredSession();
-    return;
-  }
-  const data = await res.json().catch(() => ({}));
+  if (res.expired) return;
   if (!res.ok) {
-    showUsersModalError(data.detail || 'No se pudo procesar la solicitud de recuperación.');
+    showUsersModalError(res.data.detail || 'No se pudo procesar la solicitud de recuperación.');
     return;
   }
-  showNotice(`Solicitud de recuperación marcada como ${data.status}.`);
+  showNotice(`Solicitud de recuperación marcada como ${res.data.status}.`);
   await loadUsersAdminData();
 });

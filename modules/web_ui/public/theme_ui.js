@@ -195,6 +195,34 @@ function setPendingCountBadges(delCount, recCount, canManage, isAdmin) {
   if (recCard) recCard.style.display = isAdmin ? 'grid' : 'none';
 }
 
+async function apiJson(url, options = {}) {
+  const method = (options.method || 'GET').toUpperCase();
+  const headers = {};
+  if (method !== 'GET' || options.body !== undefined) {
+    headers['X-Requested-With'] = 'fetch';
+  }
+  const fetchOpts = { method, headers };
+  if (options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+    fetchOpts.body = typeof options.body === 'string' ? options.body : JSON.stringify(options.body);
+  }
+  const res = await fetch(url, fetchOpts);
+  if (res.status === 401) {
+    if (typeof handleExpiredSession === 'function') {
+      await handleExpiredSession();
+    }
+    return { ok: false, expired: true, status: 401, data: {} };
+  }
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, expired: false, status: res.status, data };
+}
+
+function closeVisibleModals() {
+  document.querySelectorAll('.modal-bg').forEach(modal => {
+    modal.style.display = 'none';
+  });
+}
+
 function closeUserMenu() {
   const drawer = document.getElementById('userMenuDrawer');
   const burger = document.getElementById('btnUserMenu');
@@ -230,7 +258,7 @@ function showAppView(viewName, options = {}) {
     btn.classList.toggle('on', btn.dataset.navView === activeNavKey);
   });
 
-  if (viewName === 'summary' && typeof refreshPendingRequestBadges === 'function') {
+  if (viewName === 'summary' && !options.skipSummaryRefresh && typeof refreshPendingRequestBadges === 'function') {
     refreshPendingRequestBadges();
   }
   if (viewName === 'users' && typeof loadUsersAdminData === 'function') {
@@ -281,6 +309,10 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   document.addEventListener('click', (e) => {
+    if (e.target.classList?.contains('modal-bg')) {
+      closeVisibleModals();
+      return;
+    }
     const drawer = document.getElementById('userMenuDrawer');
     if (!drawer || drawer.style.display === 'none') return;
     if (!e.target.closest('#userMenuDrawer') && !e.target.closest('#btnUserMenu')) {
@@ -289,7 +321,10 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') closeUserMenu();
+    if (e.key === 'Escape') {
+      closeUserMenu();
+      closeVisibleModals();
+    }
   });
 
   document.getElementById('btnBrandHome')?.addEventListener('click', () => showAppView('summary'));
