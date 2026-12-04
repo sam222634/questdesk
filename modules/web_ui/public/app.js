@@ -472,7 +472,7 @@ async function selectTicket(code, openView = true) {
     }));
     const back = detail.last_delegator;
     if (back && !options.some(o => o.uuid === back.user_uuid)) {
-      options.push({ uuid: back.user_uuid, label: `${back.display_name} (${back.username}) - asignador anterior` });
+      options.push({ uuid: back.user_uuid, label: `${back.display_name} (${back.username}) - ${t('detail.prevAssigner')}` });
     }
     delegateSelect.innerHTML = options.map(o => `<option value="${escapeHtml(o.uuid)}">${escapeHtml(o.label)}</option>`).join('');
     if (!options.length) {
@@ -528,6 +528,11 @@ async function selectTicket(code, openView = true) {
   }
 }
 
+function formatBitacoraCount(len) {
+  const lang = getUiLang();
+  return `${Number(len).toLocaleString(lang)} / ${(20000).toLocaleString(lang)}`;
+}
+
 function openBitacoraEditor(sectionKey) {
   const section = currentBitacoraSections.find(s => s.key === sectionKey);
   if (!section) return;
@@ -537,7 +542,7 @@ function openBitacoraEditor(sectionKey) {
   document.getElementById('editBitacoraMode').value = 'replace';
   const textarea = document.getElementById('editBitacoraContent');
   textarea.value = section.content || '';
-  document.getElementById('editBitacoraCount').textContent = `${textarea.value.length.toLocaleString('es')} / 20 000`;
+  document.getElementById('editBitacoraCount').textContent = formatBitacoraCount(textarea.value.length);
   document.getElementById('modalEditBitacora').style.display = 'grid';
 }
 
@@ -727,10 +732,10 @@ document.getElementById('editBitacoraMode')?.addEventListener('change', (e) => {
   const section = currentBitacoraSections.find(s => s.key === key);
   const textarea = document.getElementById('editBitacoraContent');
   textarea.value = e.target.value === 'replace' && section ? (section.content || '') : '';
-  document.getElementById('editBitacoraCount').textContent = `${textarea.value.length.toLocaleString('es')} / 20 000`;
+  document.getElementById('editBitacoraCount').textContent = formatBitacoraCount(textarea.value.length);
 });
 document.getElementById('editBitacoraContent')?.addEventListener('input', (e) => {
-  document.getElementById('editBitacoraCount').textContent = `${e.target.value.length.toLocaleString('es')} / 20 000`;
+  document.getElementById('editBitacoraCount').textContent = formatBitacoraCount(e.target.value.length);
 });
 document.getElementById('btnCloseEditBitacora')?.addEventListener('click', () => {
   document.getElementById('modalEditBitacora').style.display = 'none';

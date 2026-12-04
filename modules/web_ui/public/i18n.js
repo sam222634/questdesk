@@ -164,6 +164,7 @@ const I18N_DICT = {
     'detail.assignNotesPlaceholder': 'Contexto para quien recibe',
     'detail.delegateBtn': 'Delegar ticket',
     'detail.returnBtn': 'Devolver a {name}',
+    'detail.prevAssigner': 'asignador anterior',
     'detail.returnNote': 'Devuelto al asignador anterior',
     'detail.edit': 'Editar',
     'detail.noSectionContent': 'Sin contenido registrado.',
@@ -487,6 +488,7 @@ const I18N_DICT = {
     'detail.assignErr': 'Could not delegate ticket.',
     'detail.workOk': 'Time logged on {code}.',
     'detail.workErr': 'Could not log work session.',
+    'detail.prevAssigner': 'previous assigner',
     'bit.maxLen': 'Content exceeds the 20,000-character limit.',
     'bit.noHtml': 'HTML is not allowed inside the logbook.',
     'bit.noScheme': 'Disallowed link schemes are blocked.',
@@ -636,8 +638,6 @@ function getUiLang() {
     return 'es';
   }
 }
-
-const getCatalogLang = getUiLang;
 
 function t(key, vars = {}) {
   const lang = getUiLang();
