@@ -235,7 +235,7 @@ if (isset($_GET['api'])) {
     header('Content-Type: application/json; charset=utf-8');
     $endpoint = (string) $_GET['api'];
 
-    if (!preg_match('#^/(auth/(?:me|change-password)|catalogs|tickets(?:/[A-Za-z0-9_-]+(?:/(?:status|assign|work-logs|bitacora(?:/sections/(?:investigacion|causa_raiz|solucion))?))?)?|users(?:/(?:deletion-requests|recovery-requests)(?:/[0-9a-fA-F-]+)?|/[0-9a-fA-F-]+(?:/(?:keys(?:/[0-9]+)?|deletion-requests|unlock|password-reset-token|nfc-cards(?:/[0-9]+)?))?)?)$#', $endpoint)) {
+    if (!preg_match('#^/(auth/(?:me|change-password)|catalogs|tickets(?:/[A-Za-z0-9_-]+(?:/(?:status|priority|assign|work-logs|bitacora(?:/sections/(?:investigacion|causa_raiz|solucion))?))?)?|users(?:/(?:deletion-requests|recovery-requests)(?:/[0-9a-fA-F-]+)?|/[0-9a-fA-F-]+(?:/(?:keys(?:/[0-9]+)?|deletion-requests|unlock|password-reset-token|nfc-cards(?:/[0-9]+)?))?)?)$#', $endpoint)) {
         http_response_code(400);
         echo json_encode(['ok' => false, 'failed_step' => 'web_proxy', 'detail' => 'Ruta de API no permitida.']);
         exit;

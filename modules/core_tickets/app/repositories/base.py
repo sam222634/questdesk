@@ -5,6 +5,7 @@ from app.schemas import (
     BitacoraSectionUpdate,
     TicketAssignUpdate,
     TicketCreate,
+    TicketPriorityUpdate,
     TicketStatusUpdate,
     WorkLogCreate,
 )
@@ -83,6 +84,15 @@ class AbstractTicketRepository(ABC):
         self,
         ticket_code: str,
         payload: TicketStatusUpdate,
+        requester: AuthenticatedUser,
+    ) -> Dict[str, Any]:
+        raise NotImplementedError
+
+    @abstractmethod
+    def update_priority(
+        self,
+        ticket_code: str,
+        payload: TicketPriorityUpdate,
         requester: AuthenticatedUser,
     ) -> Dict[str, Any]:
         raise NotImplementedError

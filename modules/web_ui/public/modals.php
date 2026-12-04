@@ -23,7 +23,10 @@ if (!defined('QUESTDESK_ENTRYPOINT')) {
           </div>
           <div class="f">
             <label for="priority_name" data-i18n="modal.priorityLabel">Prioridad</label>
-            <select id="priority_name" required></select>
+            <div class="prio-select-wrap">
+              <span id="newTicketPrioDot" class="prio-dot prio-MEDIUM" aria-hidden="true"></span>
+              <select id="priority_name" required></select>
+            </div>
           </div>
         </div>
         <div class="grid2">

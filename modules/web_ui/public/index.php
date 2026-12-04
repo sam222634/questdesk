@@ -288,6 +288,11 @@ require __DIR__ . '/proxy_handler.php';
         </div>
 
         <div class="card pad">
+          <h2 style="margin-bottom:12px;" data-i18n="summary.byPriority">Distribución por prioridad</h2>
+          <div id="priorityDistribution" class="stack" style="gap:4px;"></div>
+        </div>
+
+        <div class="card pad">
           <h2 style="margin-bottom:12px;" data-i18n="summary.byQueue">Distribución por área</h2>
           <div id="queueDistribution" class="stack" style="gap:4px;"></div>
         </div>
@@ -331,7 +336,10 @@ require __DIR__ . '/proxy_handler.php';
           </div>
           <div>
             <label for="filterPriority" data-i18n="tickets.priority">Prioridad</label>
-            <select id="filterPriority"></select>
+            <div class="prio-select-wrap">
+              <span id="filterPriorityDot" class="prio-dot prio-NONE" aria-hidden="true"></span>
+              <select id="filterPriority"></select>
+            </div>
           </div>
           <div>
             <label for="filterQueue" data-i18n="tickets.queue">Área</label>
@@ -369,7 +377,7 @@ require __DIR__ . '/proxy_handler.php';
           <button type="button" id="btnBackToTickets" data-i18n="detail.back">← Tickets</button>
           <span id="detailCode" class="mono mut"></span>
           <span id="detailStatusBadge" class="badge"></span>
-          <span id="detailPrioBadge" class="badge"></span>
+          <span id="detailPrioBadgeWrap"></span>
         </div>
 
         <div id="readOnlyNotice" class="alert info" style="display:none;margin:0;" data-i18n="detail.readOnly">
@@ -378,7 +386,7 @@ require __DIR__ . '/proxy_handler.php';
 
         <div class="detail-grid">
           <div class="stack">
-            <div class="card pad">
+            <div id="detailMainCard" class="card pad">
               <h1 id="detailTitle"></h1>
               <div id="detailMetaBar" class="mut sm" style="margin-top:6px;"></div>
             </div>
@@ -422,6 +430,17 @@ require __DIR__ . '/proxy_handler.php';
                 <input type="text" id="manageStatusNotes" data-i18n-placeholder="detail.statusNotesPlaceholder" placeholder="Motivo del cambio" />
               </div>
               <button type="submit" class="pri" style="width:100%;" data-i18n="detail.applyStatus">Aplicar estado</button>
+            </form>
+
+            <form id="formChangePriority" class="sec">
+              <div class="f">
+                <label for="managePrioritySelect" data-i18n="detail.changePriority">Cambiar prioridad</label>
+                <div class="prio-select-wrap">
+                  <span id="managePriorityDot" class="prio-dot prio-MEDIUM" aria-hidden="true"></span>
+                  <select id="managePrioritySelect"></select>
+                </div>
+              </div>
+              <button type="submit" style="width:100%;" data-i18n="detail.applyPriority">Aplicar prioridad</button>
             </form>
 
             <form id="formDelegateTicket" class="sec">

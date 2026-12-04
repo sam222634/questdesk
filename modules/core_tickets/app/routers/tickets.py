@@ -7,6 +7,7 @@ from app.schemas import (
     EmailWebhookPayload,
     TicketAssignUpdate,
     TicketCreate,
+    TicketPriorityUpdate,
     TicketStatusUpdate,
     WorkLogCreate,
 )
@@ -99,6 +100,17 @@ def update_ticket_status(
 ):
     """Actualiza el estado del ticket de forma transaccional tras verificar permisos."""
     return repo.update_status(ticket_code, payload, requester=current_user)
+
+
+@router.patch("/{ticket_code}/priority")
+def update_ticket_priority(
+    ticket_code: str,
+    payload: TicketPriorityUpdate,
+    current_user: AuthenticatedUser = Depends(get_current_user),
+    repo: AbstractTicketRepository = Depends(get_ticket_repository),
+):
+    """Actualiza la prioridad del ticket de forma transaccional y auditable."""
+    return repo.update_priority(ticket_code, payload, requester=current_user)
 
 
 @router.patch("/{ticket_code}/assign")

@@ -3,6 +3,7 @@ let catalogs = { queues: [], statuses: [], priorities: [], users: [] };
 let allTickets = [];
 let selectedTicketCode = null;
 let lastTicketDetail = null;
+let lastSummaryData = null;
 let currentBitacoraSections = [];
 let activePresetFilter = null;
 let idleTimeoutMs = 15 * 60 * 1000;
@@ -19,6 +20,7 @@ function clearClientState() {
   allTickets = [];
   selectedTicketCode = null;
   lastTicketDetail = null;
+  lastSummaryData = null;
   currentBitacoraSections = [];
   activePresetFilter = null;
   lastActivityResetMs = 0;
@@ -173,10 +175,14 @@ function populateCatalogSelects() {
   preserveSelect('manageStatusSelect', statusOptions);
 
   const prioOptions = catalogs.priorities.map(p =>
-    `<option value="${escapeHtml(p.name)}">${escapeHtml(formatPriorityLabel(p.name))}</option>`
+    `<option value="${escapeHtml(p.name)}">${escapeHtml(prioOptionText(p.name))}</option>`
   ).join('');
   preserveSelect('filterPriority', `<option value="">${escapeHtml(t('tickets.allPriorities'))}</option>` + prioOptions);
   preserveSelect('priority_name', prioOptions, 'MEDIUM');
+  preserveSelect('managePrioritySelect', prioOptions, 'MEDIUM');
+  syncPrioSelectIndicator('filterPriority', 'filterPriorityDot');
+  syncPrioSelectIndicator('priority_name', 'newTicketPrioDot');
+  syncPrioSelectIndicator('managePrioritySelect', 'managePriorityDot');
 
   const userOptions = catalogs.users.map(u =>
     `<option value="${escapeHtml(u.user_uuid)}">${escapeHtml(u.display_name)} (${escapeHtml(u.username)} - ${escapeHtml(formatRoleLabel(u.role))})</option>`
@@ -208,12 +214,14 @@ async function loadCatalogs() {
 
 function updateDashboardKPIs(summary) {
   const s = summary || {};
+  lastSummaryData = s;
   document.getElementById('kpiNew').textContent = String(Number(s.count_new || 0));
   document.getElementById('kpiInProgress').textContent = String(Number(s.count_in_progress || 0));
   document.getElementById('kpiBlocked').textContent = String(Number(s.count_blocked || 0));
   document.getElementById('kpiHighPrio').textContent = String(Number(s.count_high_prio || 0));
   document.getElementById('kpiResolved').textContent = String(Number(s.count_resolved || 0));
   document.getElementById('kpiEffort').textContent = `${Number(s.total_minutes || 0)}m / ${Number(s.total_points || 0)} pts`;
+  renderPriorityDistribution('priorityDistribution', s.by_priority);
 
   const distContainer = document.getElementById('queueDistribution');
   const byQueue = Array.isArray(s.by_queue) ? s.by_queue : [];
@@ -312,12 +320,13 @@ function renderTicketsTable() {
 
   tbody.innerHTML = filtered.map(tkt => {
     const code = escapeHtml(tkt.ticket_code);
+    const prioCls = normalizePrio(tkt.priority_name);
     return `
-      <tr class="clk" data-ticket-code="${code}">
+      <tr class="clk ${prioCls !== 'NONE' ? `prio-row-${prioCls}` : ''}" data-ticket-code="${code}">
         <td class="mono">${code}</td>
         <td class="wrap-cell"><strong>${escapeHtml(tkt.title)}</strong></td>
         <td>${escapeHtml(tkt.queue_name)}</td>
-        <td><span class="badge b-${escapeHtml(tkt.priority_name)}">${escapeHtml(formatPriorityLabel(tkt.priority_name))}</span></td>
+        <td>${prioBadge(tkt.priority_name)}</td>
         <td><span class="badge b-${escapeHtml(tkt.status_name)}">${escapeHtml(formatStatusLabel(tkt.status_name))}</span></td>
         <td>${escapeHtml(tkt.assignee_display_name || '-')}</td>
         <td class="mono">${Number(tkt.estimated_points)}</td>
@@ -328,12 +337,13 @@ function renderTicketsTable() {
   if (cardsGrid) {
     cardsGrid.innerHTML = filtered.map(tkt => {
       const code = escapeHtml(tkt.ticket_code);
+      const prioCls = normalizePrio(tkt.priority_name);
       return `
-        <article class="item-card clk" data-ticket-code="${code}">
+        <article class="item-card clk ${prioCls !== 'NONE' ? `prio-row-${prioCls}` : ''}" data-ticket-code="${code}">
           <div class="row">
             <span class="mono mut">${code}</span>
             <span class="sp"></span>
-            <span class="badge b-${escapeHtml(tkt.priority_name)}">${escapeHtml(formatPriorityLabel(tkt.priority_name))}</span>
+            ${prioBadge(tkt.priority_name)}
             <span class="badge b-${escapeHtml(tkt.status_name)}">${escapeHtml(formatStatusLabel(tkt.status_name))}</span>
           </div>
           <div style="font-weight:600;">${escapeHtml(tkt.title)}</div>
@@ -442,10 +452,7 @@ async function selectTicket(code, openView = true) {
   const stBadge = document.getElementById('detailStatusBadge');
   stBadge.textContent = formatStatusLabel(detail.status_name);
   stBadge.className = `badge b-${detail.status_name}`;
-
-  const prBadge = document.getElementById('detailPrioBadge');
-  prBadge.textContent = formatPriorityLabel(detail.priority_name);
-  prBadge.className = `badge b-${detail.priority_name}`;
+  applyDetailPriorityVisuals(detail);
 
   document.getElementById('detailTitle').textContent = detail.title;
   document.getElementById('detailMetaBar').textContent = t('detail.meta', {
@@ -458,7 +465,7 @@ async function selectTicket(code, openView = true) {
 
   const canEdit = detail.can_edit === true;
   document.getElementById('readOnlyNotice').style.display = canEdit ? 'none' : 'block';
-  ['formChangeStatus', 'formDelegateTicket', 'formAddWorkLog'].forEach(id => {
+  ['formChangeStatus', 'formChangePriority', 'formDelegateTicket', 'formAddWorkLog'].forEach(id => {
     document.getElementById(id).querySelectorAll('input, select, button').forEach(el => {
       el.disabled = !canEdit;
     });
@@ -513,15 +520,7 @@ async function selectTicket(code, openView = true) {
         </div>`).join('')
     : `<div class="mut sm">${escapeHtml(t('detail.noWorkLogs'))}</div>`;
 
-  const auditLogs = Array.isArray(detail.audit_logs) ? detail.audit_logs : [];
-  document.getElementById('auditLogsContainer').innerHTML = auditLogs.length
-    ? auditLogs.map(a => `
-        <div class="log-item">
-          <strong>${escapeHtml(a.action)}</strong> · <span class="mono">${escapeHtml(a.actor)}</span>
-          <span class="mut sm">(${escapeHtml(a.created_at)})</span>
-          <div class="mono mut sm">${escapeHtml(JSON.stringify(a.new_value || {}))}</div>
-        </div>`).join('')
-    : `<div class="mut sm">${escapeHtml(t('detail.noAudit'))}</div>`;
+  document.getElementById('auditLogsContainer').innerHTML = renderAuditLogsHtml(detail.audit_logs);
 
   if (openView) {
     showAppView('detail');
@@ -594,6 +593,8 @@ async function createTicket(e) {
   if (res.expired) return;
   if (res.ok) {
     document.getElementById('ticketForm').reset();
+    document.getElementById('priority_name').value = 'MEDIUM';
+    syncPrioSelectIndicator('priority_name', 'newTicketPrioDot');
     document.getElementById('modalNewTicket').style.display = 'none';
     showNotice(t('detail.createdOk', { code: res.data.ticket_code }));
     await loadTickets();
@@ -603,20 +604,25 @@ async function createTicket(e) {
   }
 }
 
-async function changeStatus(statusName, notes = null) {
+async function patchTicketField(subpath, body, okMsg, errKey) {
   if (!selectedTicketCode) return;
   showError(null);
-  const res = await apiJson(`/?api=/tickets/${encodeURIComponent(selectedTicketCode)}/status`, {
-    method: 'PATCH',
-    body: { status_name: statusName, notes },
-  });
+  const res = await apiJson(`/?api=/tickets/${encodeURIComponent(selectedTicketCode)}/${subpath}`, { method: 'PATCH', body });
   if (res.expired) return;
   if (res.ok) {
-    showNotice(t('detail.statusOk', { code: selectedTicketCode, status: formatStatusLabel(statusName) }));
+    showNotice(okMsg);
     await loadTickets();
   } else {
-    showError(res.data.detail || t('detail.statusErr'));
+    showError(res.data.detail || t(errKey));
   }
+}
+
+function changeStatus(statusName, notes = null) {
+  return patchTicketField('status', { status_name: statusName, notes }, t('detail.statusOk', { code: selectedTicketCode, status: formatStatusLabel(statusName) }), 'detail.statusErr');
+}
+
+function changePriority(priorityName) {
+  return patchTicketField('priority', { priority_name: priorityName }, t('detail.priorityOk', { code: selectedTicketCode, priority: formatPriorityLabel(priorityName) }), 'detail.priorityErr');
 }
 
 async function assignTicket(targetUuid, notes) {
@@ -661,8 +667,11 @@ document.getElementById('btnLogout')?.addEventListener('click', () => handleLogo
 });
 
 document.getElementById('btnOpenNewTicket')?.addEventListener('click', () => {
+  syncPrioSelectIndicator('priority_name', 'newTicketPrioDot');
   document.getElementById('modalNewTicket').style.display = 'grid';
 });
+document.getElementById('priority_name')?.addEventListener('change', () => syncPrioSelectIndicator('priority_name', 'newTicketPrioDot'));
+document.getElementById('managePrioritySelect')?.addEventListener('change', () => syncPrioSelectIndicator('managePrioritySelect', 'managePriorityDot'));
 document.getElementById('btnCloseNewTicket')?.addEventListener('click', () => {
   document.getElementById('modalNewTicket').style.display = 'none';
 });
@@ -672,6 +681,7 @@ function refreshDynamicCatalogLabels() {
   if (!currentUser) return;
   populateUserIdentityUi(currentUser);
   populateCatalogSelects();
+  if (lastSummaryData) renderPriorityDistribution('priorityDistribution', lastSummaryData.by_priority);
   renderTicketsTable();
   if (currentAppView === 'detail' && selectedTicketCode) {
     selectTicket(selectedTicketCode, false);
@@ -681,6 +691,7 @@ function refreshDynamicCatalogLabels() {
 document.getElementById('filterSearch')?.addEventListener('input', renderTicketsTable);
 document.getElementById('filterPriority')?.addEventListener('change', () => {
   activePresetFilter = null;
+  syncPrioSelectIndicator('filterPriority', 'filterPriorityDot');
   renderTicketsTable();
 });
 document.getElementById('filterQueue')?.addEventListener('change', () => {
@@ -714,6 +725,13 @@ document.querySelectorAll('[data-kpi-filter]').forEach(card => {
     else if (kpi === 'high_prio') navigateToTicketsWithFilter({ preset: 'HIGH_OR_CRITICAL', includeClosed: false });
     else if (kpi === 'resolved') navigateToTicketsWithFilter({ preset: 'RESOLVED_OR_CLOSED', includeClosed: true });
   });
+});
+
+document.getElementById('priorityDistribution')?.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-prio-filter]');
+  if (btn && btn.dataset.prioFilter) {
+    navigateToTicketsWithFilter({ priority: btn.dataset.prioFilter, includeClosed: true });
+  }
 });
 
 document.getElementById('queueDistribution')?.addEventListener('click', (e) => {
@@ -754,6 +772,11 @@ document.getElementById('formChangeStatus')?.addEventListener('submit', (e) => {
     document.getElementById('manageStatusNotes').value || null
   );
   document.getElementById('manageStatusNotes').value = '';
+});
+
+document.getElementById('formChangePriority')?.addEventListener('submit', (e) => {
+  e.preventDefault();
+  changePriority(document.getElementById('managePrioritySelect').value);
 });
 
 document.getElementById('formDelegateTicket')?.addEventListener('submit', (e) => {

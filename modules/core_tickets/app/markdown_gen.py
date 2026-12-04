@@ -80,7 +80,7 @@ _Pendiente de documentar al resolver el ticket._
     return f"bitacoras/{file_name}"
 
 
-def update_bitacora_status(ticket_code: str, new_status: str) -> None:
+def _update_frontmatter_field(ticket_code: str, field_name: str, new_value: str) -> None:
     code = ticket_code.upper()
     file_path = settings.bitacoras_dir / f"{code}.md"
     if not file_path.exists():
@@ -100,10 +100,19 @@ def update_bitacora_status(ticket_code: str, new_status: str) -> None:
         return
 
     frontmatter = "\n".join(lines[1:end_idx])
-    updated_fm = re.sub(r"(?m)^status:\s*\S+$", f"status: {new_status}", frontmatter, count=1)
+    pattern = rf"(?m)^{re.escape(field_name)}:\s*\S+$"
+    updated_fm = re.sub(pattern, f"{field_name}: {new_value}", frontmatter, count=1)
     if updated_fm != frontmatter:
         updated_content = "\n".join(["---", updated_fm, "---", *lines[end_idx + 1 :]])
         write_bitacora_atomic(code, updated_content)
+
+
+def update_bitacora_status(ticket_code: str, new_status: str) -> None:
+    _update_frontmatter_field(ticket_code, "status", new_status)
+
+
+def update_bitacora_priority(ticket_code: str, new_priority: str) -> None:
+    _update_frontmatter_field(ticket_code, "priority", new_priority)
 
 
 def read_bitacora_markdown(ticket_code: str) -> str:

@@ -11,6 +11,7 @@ from app.markdown_gen import (
     write_bitacora_atomic,
     generate_bitacora_markdown,
     read_bitacora_markdown,
+    update_bitacora_priority,
     update_bitacora_status,
 )
 from app.repositories.base import (
@@ -26,6 +27,7 @@ from app.schemas import (
     BitacoraSectionUpdate,
     TicketAssignUpdate,
     TicketCreate,
+    TicketPriorityUpdate,
     TicketStatusUpdate,
     WorkLogCreate,
 )
@@ -177,13 +179,28 @@ class PostgresTicketRepository(AbstractTicketRepository):
             GROUP BY q.slug, q.name
             ORDER BY q.name
         """
+        priority_query = f"""
+            WITH scoped_tickets AS (
+                SELECT t.id, t.priority_id
+                FROM tickets t
+                LEFT JOIN user_hierarchy uh ON uh.user_id = t.assigned_user_id
+                {where_clause}
+            )
+            SELECT p.name AS priority_name, p.weight, COUNT(st.id)::INT AS count
+            FROM ticket_priorities p
+            LEFT JOIN scoped_tickets st ON st.priority_id = p.id
+            GROUP BY p.id, p.name, p.weight
+            ORDER BY p.weight DESC
+        """
         with get_db_connection() as conn, conn.cursor() as cur:
             cur.execute(kpi_query, params)
             kpis = cur.fetchone()
             cur.execute(queue_query, params)
             by_queue = cur.fetchall()
+            cur.execute(priority_query, params)
+            by_priority = cur.fetchall()
 
-        return {**kpis, "by_queue": by_queue}
+        return {**kpis, "by_queue": by_queue, "by_priority": by_priority}
 
     def get_ticket_detail(self, ticket_code: str, requester: AuthenticatedUser) -> Dict[str, Any]:
         current_step = "get_ticket_detail"
@@ -446,6 +463,82 @@ class PostgresTicketRepository(AbstractTicketRepository):
         except OSError as exc:
             raise RepositoryError(
                 message=f"No se pudo actualizar el estado en el archivo Markdown: {exc}",
+                step=current_step,
+                status_code=500,
+            ) from exc
+
+    def update_priority(
+        self,
+        ticket_code: str,
+        payload: TicketPriorityUpdate,
+        requester: AuthenticatedUser,
+    ) -> Dict[str, Any]:
+        current_step = "init_transaction"
+        try:
+            with get_db_connection() as conn:
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        current_step = "fn_lock_ticket_by_code"
+                        cur.execute("SELECT * FROM fn_lock_ticket_by_code(%s)", (ticket_code,))
+                        locked = cur.fetchone()
+
+                        current_step = "fn_assert_ticket_write"
+                        cur.execute(
+                            "SELECT fn_assert_ticket_write(%s, %s, %s)",
+                            (locked["assigned_user_id"], requester.user_id, requester.role),
+                        )
+
+                        cur.execute(
+                            """
+                            SELECT p.name AS current_priority, s.is_closed
+                            FROM tickets t
+                            JOIN ticket_priorities p ON p.id = t.priority_id
+                            JOIN ticket_statuses s ON s.id = t.status_id
+                            WHERE t.id = %s
+                            """,
+                            (locked["ticket_id"],),
+                        )
+                        cur_state = cur.fetchone()
+                        if cur_state["is_closed"]:
+                            raise ValidationError(
+                                "No se puede cambiar la prioridad de un ticket cerrado.",
+                                step="check_ticket_open",
+                            )
+
+                        current_step = "fn_get_priority"
+                        cur.execute("SELECT * FROM fn_get_priority(%s)", (payload.priority_name,))
+                        new_prio = cur.fetchone()
+
+                        current_step = "update_ticket_priority"
+                        cur.execute(
+                            "UPDATE tickets SET priority_id = %s WHERE id = %s",
+                            (new_prio["priority_id"], locked["ticket_id"]),
+                        )
+
+                        current_step = "fn_insert_audit"
+                        cur.execute(
+                            "SELECT fn_insert_audit(%s, 'PRIORITY_CHANGED', %s, %s, %s)",
+                            (
+                                locked["ticket_id"],
+                                json.dumps({"priority": cur_state["current_priority"]}),
+                                json.dumps({"priority": new_prio["priority_name"], "notes": payload.notes}),
+                                requester.username,
+                            ),
+                        )
+
+                        current_step = "update_bitacora_priority"
+                        update_bitacora_priority(locked["ticket_code"], new_prio["priority_name"])
+
+                return {
+                    "ticket_code": locked["ticket_code"],
+                    "previous_priority": cur_state["current_priority"],
+                    "new_priority": new_prio["priority_name"],
+                }
+        except psycopg.Error as exc:
+            raise _translate_pg_error(exc, step=current_step) from exc
+        except OSError as exc:
+            raise RepositoryError(
+                message=f"No se pudo actualizar la prioridad en el archivo Markdown: {exc}",
                 step=current_step,
                 status_code=500,
             ) from exc

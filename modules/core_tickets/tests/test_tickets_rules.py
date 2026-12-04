@@ -94,6 +94,7 @@ def test_reglas_empresa_delegacion_solo_lectura_y_summary(tmp_path, monkeypatch)
 
             for method, path, body in (
                 ("PATCH", f"/api/v1/tickets/{code}/status", {"status_name": "RESOLVED"}),
+                ("PATCH", f"/api/v1/tickets/{code}/priority", {"priority_name": "CRITICAL"}),
                 ("POST", f"/api/v1/tickets/{code}/work-logs", {"notes": "Intento"}),
                 ("PUT", f"/api/v1/tickets/{code}/bitacora/sections/causa_raiz", {"content": "x", "mode": "replace"}),
                 ("PATCH", f"/api/v1/tickets/{code}/assign", {"target_user_uuid": uuid_a}),
@@ -101,6 +102,24 @@ def test_reglas_empresa_delegacion_solo_lectura_y_summary(tmp_path, monkeypatch)
                 blocked = client.request(method, path, headers=_headers("key-agente-a"), json=body)
                 assert blocked.status_code == 403
                 assert blocked.json()["failed_step"] == "fn_assert_ticket_write"
+
+            # agente_b cambia la prioridad a CRITICAL y queda auditoria old->new
+            prio_res = client.patch(
+                f"/api/v1/tickets/{code}/priority",
+                headers=_headers("key-agente-b"),
+                json={"priority_name": "CRITICAL", "notes": "Escalamiento de impacto"},
+            )
+            assert prio_res.status_code == 200
+            assert prio_res.json()["previous_priority"] == "HIGH"
+            assert prio_res.json()["new_priority"] == "CRITICAL"
+            detail_prio = client.get(f"/api/v1/tickets/{code}", headers=_headers("key-agente-b")).json()
+            assert detail_prio["priority_name"] == "CRITICAL"
+            assert any(
+                a["action"] == "PRIORITY_CHANGED"
+                and a["old_value"] == {"priority": "HIGH"}
+                and a["new_value"].get("priority") == "CRITICAL"
+                for a in detail_prio["audit_logs"]
+            )
 
             # agente_b no puede asignar a un usuario externo
             bad_assign = client.patch(
@@ -128,7 +147,7 @@ def test_reglas_empresa_delegacion_solo_lectura_y_summary(tmp_path, monkeypatch)
             )
             assert res_done.status_code == 200
 
-            # No se puede asignar un ticket resuelto
+            # No se puede asignar ni cambiar prioridad a un ticket resuelto
             closed_assign = client.patch(
                 f"/api/v1/tickets/{code}/assign",
                 headers=_headers("key-agente-a"),
@@ -137,9 +156,17 @@ def test_reglas_empresa_delegacion_solo_lectura_y_summary(tmp_path, monkeypatch)
             assert closed_assign.status_code == 400
             assert closed_assign.json()["failed_step"] == "fn_mark_ticket_assigned"
 
-            # /tickets/summary refleja el resuelto aunque include_closed=false lo oculte en la lista
+            closed_prio = client.patch(
+                f"/api/v1/tickets/{code}/priority",
+                headers=_headers("key-agente-a"),
+                json={"priority_name": "LOW"},
+            )
+            assert closed_prio.status_code == 400
+
+            # /tickets/summary refleja el resuelto y devuelve los 4 niveles de prioridad ordenados
             after_summary = client.get("/api/v1/tickets/summary", headers=_headers("key-agente-a")).json()
             assert after_summary["count_resolved"] == before_summary["count_resolved"] + 1
+            assert [p["priority_name"] for p in after_summary["by_priority"]] == ["CRITICAL", "HIGH", "MEDIUM", "LOW"]
             open_codes = [t["ticket_code"] for t in client.get("/api/v1/tickets?include_closed=false", headers=_headers("key-agente-a")).json()]
             assert code not in open_codes
     finally:

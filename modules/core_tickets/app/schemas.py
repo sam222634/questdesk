@@ -76,6 +76,16 @@ class TicketStatusUpdate(BaseModel):
         return _validate_safe_text(v)
 
 
+class TicketPriorityUpdate(BaseModel):
+    priority_name: str = Field(..., min_length=2, max_length=32, description="LOW, MEDIUM, HIGH, CRITICAL")
+    notes: Optional[str] = Field(default=None, max_length=500)
+
+    @field_validator("notes")
+    @classmethod
+    def check_safe_notes(cls, v: Optional[str]) -> Optional[str]:
+        return _validate_safe_text(v)
+
+
 class TicketAssignUpdate(BaseModel):
     target_user_uuid: UUID = Field(..., description="UUID opaco del compañero o subordinado al que se delega")
     notes: Optional[str] = None

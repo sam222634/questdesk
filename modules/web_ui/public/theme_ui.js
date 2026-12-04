@@ -217,6 +217,118 @@ async function apiJson(url, options = {}) {
   return { ok: res.ok, expired: false, status: res.status, data };
 }
 
+const PRIO_ORDER = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
+const PRIO_SYMBOLS = { LOW: '▼', MEDIUM: '●', HIGH: '▲', CRITICAL: '◆' };
+
+function normalizePrio(priorityName) {
+  const key = String(priorityName ?? '').trim().toUpperCase();
+  return PRIO_ORDER.includes(key) ? key : 'NONE';
+}
+
+function prioDot(priorityName) {
+  const key = normalizePrio(priorityName);
+  const cls = key === 'NONE' ? 'prio-NONE' : `prio-${key}`;
+  return `<span class="prio-dot ${cls}" aria-hidden="true"></span>`;
+}
+
+function prioBadge(priorityName) {
+  const key = normalizePrio(priorityName);
+  const symbol = PRIO_SYMBOLS[key] || '●';
+  const cls = key === 'NONE' ? '' : ` prio-${key}`;
+  const label = typeof formatPriorityLabel === 'function' ? formatPriorityLabel(key === 'NONE' ? priorityName : key) : String(priorityName ?? '');
+  return `<span class="prio-badge${cls}"><span aria-hidden="true">${symbol}</span><span>${escapeHtml(label)}</span></span>`;
+}
+
+function prioOptionText(priorityName) {
+  const key = normalizePrio(priorityName);
+  const symbol = PRIO_SYMBOLS[key] || '●';
+  const label = typeof formatPriorityLabel === 'function' ? formatPriorityLabel(priorityName) : String(priorityName ?? '');
+  return `${symbol} ${label}`;
+}
+
+function syncPrioSelectIndicator(selectId, dotId) {
+  const sel = document.getElementById(selectId);
+  const dot = dotId ? document.getElementById(dotId) : null;
+  if (!sel) return;
+  const key = normalizePrio(sel.value);
+  PRIO_ORDER.forEach(lvl => sel.classList.remove(`prio-${lvl}`));
+  if (key !== 'NONE') {
+    sel.classList.add('prio-select', `prio-${key}`);
+  } else {
+    sel.classList.remove('prio-select');
+  }
+  if (dot) {
+    dot.className = `prio-dot ${key === 'NONE' ? 'prio-NONE' : `prio-${key}`}`;
+  }
+}
+
+function renderPriorityDistribution(containerId, byPriority) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  const countMap = new Map(PRIO_ORDER.map(lvl => [lvl, 0]));
+  (Array.isArray(byPriority) ? byPriority : []).forEach(item => {
+    const key = normalizePrio(item.priority_name);
+    if (key !== 'NONE') {
+      countMap.set(key, Number(item.count || 0));
+    }
+  });
+  const total = PRIO_ORDER.reduce((acc, lvl) => acc + countMap.get(lvl), 0);
+  const chipsHtml = `<div class="prio-chips">${PRIO_ORDER.map(lvl => {
+    const count = countMap.get(lvl);
+    return `
+      <button type="button" class="prio-chip prio-${lvl}" data-prio-filter="${lvl}">
+        <span><span aria-hidden="true">${PRIO_SYMBOLS[lvl]}</span> ${escapeHtml(formatPriorityLabel(lvl))}</span>
+        <strong class="mono">${count}</strong>
+      </button>`;
+  }).join('')}</div>`;
+  const barsHtml = PRIO_ORDER.map(lvl => {
+    const count = countMap.get(lvl);
+    const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+    return `
+      <button type="button" class="bar-row prio-bar-row clickable" data-prio-filter="${lvl}">
+        <span>${prioBadge(lvl)}</span>
+        <span class="bar-track"><span class="bar-fill prio-${lvl}" data-bar-pct="${pct}"></span></span>
+        <span class="prio-bar-val mono"><span>${count}</span><span class="mut sm">${pct}%</span></span>
+      </button>`;
+  }).join('');
+  container.innerHTML = chipsHtml + barsHtml;
+  container.querySelectorAll('[data-bar-pct]').forEach(el => {
+    el.style.width = `${Number(el.dataset.barPct || 0)}%`;
+  });
+}
+
+function applyDetailPriorityVisuals(detail) {
+  const prioKey = normalizePrio(detail && detail.priority_name);
+  const badgeWrap = document.getElementById('detailPrioBadgeWrap');
+  if (badgeWrap) badgeWrap.innerHTML = prioBadge(detail && detail.priority_name);
+  const mainCard = document.getElementById('detailMainCard');
+  if (mainCard) {
+    PRIO_ORDER.forEach(lvl => mainCard.classList.remove(`prio-card-top-${lvl}`));
+    if (prioKey !== 'NONE') mainCard.classList.add(`prio-card-top-${prioKey}`);
+  }
+  const sel = document.getElementById('managePrioritySelect');
+  if (sel && prioKey !== 'NONE') sel.value = prioKey;
+  syncPrioSelectIndicator('managePrioritySelect', 'managePriorityDot');
+}
+
+function renderAuditLogsHtml(auditLogs) {
+  const logs = Array.isArray(auditLogs) ? auditLogs : [];
+  if (!logs.length) return `<div class="mut sm">${escapeHtml(t('detail.noAudit'))}</div>`;
+  return logs.map(a => {
+    const oldP = a.old_value && a.old_value.priority;
+    const newP = a.new_value && a.new_value.priority;
+    const body = a.action === 'PRIORITY_CHANGED' && oldP && newP
+      ? `<div class="row sm" style="margin-top:4px;gap:6px;">${prioBadge(oldP)} <span class="mut" aria-hidden="true">→</span> ${prioBadge(newP)}</div>`
+      : `<div class="mono mut sm">${escapeHtml(JSON.stringify(a.new_value || {}))}</div>`;
+    return `
+      <div class="log-item">
+        <strong>${escapeHtml(a.action)}</strong> · <span class="mono">${escapeHtml(a.actor)}</span>
+        <span class="mut sm">(${escapeHtml(a.created_at)})</span>
+        ${body}
+      </div>`;
+  }).join('');
+}
+
 function closeVisibleModals() {
   document.querySelectorAll('.modal-bg').forEach(modal => {
     modal.style.display = 'none';
@@ -281,7 +393,10 @@ async function navigateToTicketsWithFilter(opts = {}) {
   }
   if (filterSearch) filterSearch.value = '';
   if (filterStatus) filterStatus.value = opts.status || '';
-  if (filterPriority) filterPriority.value = opts.priority || '';
+  if (filterPriority) {
+    filterPriority.value = opts.priority || '';
+    syncPrioSelectIndicator('filterPriority', 'filterPriorityDot');
+  }
   if (filterQueue) filterQueue.value = opts.queue || '';
   if (showClosed) showClosed.checked = Boolean(opts.includeClosed);
 
